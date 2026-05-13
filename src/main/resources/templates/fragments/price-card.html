@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section
+    class="price-card"
+    th:fragment="priceCard"
+    hx-get="/price"
+    hx-trigger="every 15s"
+    hx-swap="outerHTML"
+>
+    <div class="price-main" th:if="${quote}">
+        <div>
+            <p class="label" th:text="${quote.symbol}">ETH/USD</p>
+            <p class="price" th:text="${quote.price}">$0.00</p>
+        </div>
+        <span class="status">Live</span>
+    </div>
+
+    <dl class="metrics" th:if="${quote}">
+        <div>
+            <dt>Bid</dt>
+            <dd th:text="${quote.bid ?: '-'}">-</dd>
+        </div>
+        <div>
+            <dt>Ask</dt>
+            <dd th:text="${quote.ask ?: '-'}">-</dd>
+        </div>
+        <div>
+            <dt>24h Volume</dt>
+            <dd th:text="${quote.volume ?: '-'}">-</dd>
+        </div>
+        <div>
+            <dt>Trade ID</dt>
+            <dd th:text="${quote.tradeId ?: '-'}">-</dd>
+        </div>
+    </dl>
+
+    <p class="updated" th:if="${quote}" th:text="'Updated ' + ${quote.quotedAt}">Updated now</p>
+    <p class="error" th:if="${error}" th:text="${error}">Could not load the latest ETH/USD price.</p>
+</section>
+</body>
+</html>

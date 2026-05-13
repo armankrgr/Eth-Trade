@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ETH/USD Tracker</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body>
+<main class="shell">
+    <section class="workspace">
+        <div class="intro">
+            <p class="eyebrow">Coinbase public market data</p>
+            <h1>ETH/USD Tracker</h1>
+            <p class="summary">
+                Live Ethereum spot pricing with a Spring Kotlin backend, Thymeleaf rendering, and HTMX refreshes.
+            </p>
+        </div>
+
+        <div th:replace="~{fragments/price-card :: priceCard}"></div>
+    </section>
+</main>
+</body>
+</html>
