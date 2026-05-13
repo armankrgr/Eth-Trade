@@ -51,4 +51,34 @@ class CryptoPriceServiceTest {
         assertThat(quote.quotedAt).isEqualTo(Instant.parse("2026-05-13T11:59:58Z"))
         server.verify()
     }
+
+    @Test
+    fun `loads ETH USD candles from Coinbase oldest first`() {
+        val restClientBuilder = RestClient.builder()
+        val server = MockRestServiceServer.bindTo(restClientBuilder).build()
+        val service = CryptoPriceService(restClientBuilder, clock, "https://api.exchange.coinbase.com")
+
+        server.expect(requestTo("https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=3600"))
+            .andExpect(header("User-Agent", "eth-price-tracker"))
+            .andRespond(
+                withSuccess(
+                    """
+                    [
+                      [1770003600, 3002.00, 3025.00, 3010.00, 3020.00, 50.00],
+                      [1770000000, 2980.00, 3010.00, 2990.00, 3005.00, 45.00]
+                    ]
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val candles = service.ethUsdCandles()
+
+        assertThat(candles).hasSize(2)
+        assertThat(candles.first().openedAt).isEqualTo(Instant.ofEpochSecond(1770000000))
+        assertThat(candles.first().close).isEqualByComparingTo(BigDecimal("3005.00"))
+        assertThat(candles.last().openedAt).isEqualTo(Instant.ofEpochSecond(1770003600))
+        assertThat(candles.last().close).isEqualByComparingTo(BigDecimal("3020.00"))
+        server.verify()
+    }
 }
