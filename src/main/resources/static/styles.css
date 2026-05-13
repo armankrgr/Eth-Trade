@@ -8,6 +8,12 @@
     --accent: #006d77;
     --accent-soft: #d8f1ef;
     --warn: #9b2c2c;
+    --green: #1f7a4d;
+    --green-soft: #dff3e8;
+    --yellow: #8a6300;
+    --yellow-soft: #fff2c7;
+    --red: #a33a3a;
+    --red-soft: #ffe1df;
 }
 
 * {
@@ -69,12 +75,103 @@ h1 {
 
 .price-card {
     width: 100%;
-    min-height: 334px;
+    min-height: 760px;
     padding: 24px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel);
     box-shadow: 0 18px 55px rgba(23, 33, 29, 0.11);
+}
+
+.signal-card {
+    margin-bottom: 22px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.signal-green {
+    background: var(--green-soft);
+    border-color: #8ed0aa;
+}
+
+.signal-yellow {
+    background: var(--yellow-soft);
+    border-color: #dfc05a;
+}
+
+.signal-red {
+    background: var(--red-soft);
+    border-color: #e39a94;
+}
+
+.signal-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: flex-start;
+}
+
+.signal-kicker,
+.signal-copy,
+.risk-warning {
+    margin: 0;
+}
+
+.signal-kicker {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+.signal-card h2 {
+    margin: 6px 0 0;
+    font-size: 1.45rem;
+    line-height: 1.15;
+}
+
+.signal-score-block {
+    text-align: right;
+}
+
+.signal-score-label,
+.signal-score {
+    margin: 0;
+}
+
+.signal-score-label {
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 800;
+}
+
+.signal-score {
+    font-size: 2rem;
+    font-weight: 900;
+}
+
+.signal-copy {
+    margin-top: 12px;
+    line-height: 1.45;
+}
+
+.signal-targets {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 14px 0 0;
+}
+
+.signal-targets div {
+    min-width: 0;
+}
+
+.risk-warning {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 0.86rem;
+    font-weight: 700;
 }
 
 .price-main {
@@ -112,6 +209,119 @@ h1 {
     grid-template-columns: 1fr 1fr;
     gap: 14px;
     margin: 28px 0 0;
+}
+
+.indicators {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 20px 0 0;
+}
+
+.indicator-card {
+    min-height: 104px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.indicator-card-wide {
+    grid-column: 1 / -1;
+}
+
+.indicator-name,
+.indicator-status {
+    margin: 0;
+}
+
+.indicator-name {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 800;
+}
+
+.indicator-value {
+    margin: 8px 0 0;
+    font-size: 1.35rem;
+    font-weight: 850;
+}
+
+.compact-value {
+    font-size: 1rem;
+    line-height: 1.35;
+}
+
+.indicator-status {
+    margin-top: 10px;
+    color: var(--accent);
+    font-size: 0.88rem;
+    font-weight: 800;
+}
+
+.indicator-details {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 14px 0 0;
+}
+
+.checklist {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+}
+
+.checklist-title {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 800;
+}
+
+.checklist ul {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.checklist li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 0.86rem;
+    font-weight: 700;
+}
+
+.check-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 22px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 900;
+}
+
+.passed .check-mark {
+    color: var(--green);
+    background: var(--green-soft);
+}
+
+.failed .check-mark {
+    color: var(--red);
+    background: var(--red-soft);
+}
+
+.indicator-details div {
+    min-width: 0;
+}
+
+.indicator-details dd {
+    font-size: 0.92rem;
 }
 
 .metrics div {
@@ -153,5 +363,27 @@ dd {
 
     .price-card {
         min-height: auto;
+    }
+
+    .indicators {
+        grid-template-columns: 1fr;
+    }
+
+    .indicator-card-wide {
+        grid-column: auto;
+    }
+
+    .signal-header,
+    .signal-targets,
+    .checklist ul {
+        grid-template-columns: 1fr;
+    }
+
+    .signal-header {
+        display: grid;
+    }
+
+    .signal-score-block {
+        text-align: left;
     }
 }

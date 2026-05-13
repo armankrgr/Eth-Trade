@@ -8,35 +8,153 @@
     hx-trigger="every 15s"
     hx-swap="outerHTML"
 >
-    <div class="price-main" th:if="${quote}">
+    <article class="signal-card" th:if="${market}" th:classappend="${market.signal.colorClass}">
+        <div class="signal-header">
+            <div>
+                <p class="signal-kicker">Technical analysis signal</p>
+                <h2 th:text="${market.signal.title}">Waiting for confirmation</h2>
+            </div>
+            <div class="signal-score-block">
+                <p class="signal-score-label">Confidence</p>
+                <p class="signal-score" th:text="${market.signal.score}">0%</p>
+            </div>
+        </div>
+        <p class="signal-copy" th:text="${market.signal.explanation}">Waiting for stronger confirmation.</p>
+        <dl class="signal-targets">
+            <div>
+                <dt>Nearest resistance</dt>
+                <dd th:text="${market.resistance.nearestResistance}">No clear nearby resistance found</dd>
+            </div>
+            <div>
+                <dt>Potential upside to nearest resistance</dt>
+                <dd th:text="${market.resistance.upsidePercent}">-</dd>
+            </div>
+        </dl>
+        <p class="risk-warning" th:if="${market.signal.riskWarning}" th:text="${market.signal.riskWarning}">
+            Informational only, not financial advice.
+        </p>
+        <p class="risk-warning" th:unless="${market.signal.riskWarning}">
+            Informational only, not financial advice.
+        </p>
+    </article>
+
+    <div class="price-main" th:if="${market}">
         <div>
-            <p class="label" th:text="${quote.symbol}">ETH/USD</p>
-            <p class="price" th:text="${quote.price}">$0.00</p>
+            <p class="label" th:text="${market.quote.symbol}">ETH/USD</p>
+            <p class="price" th:text="${market.quote.price}">$0.00</p>
         </div>
         <span class="status">Live</span>
     </div>
 
-    <dl class="metrics" th:if="${quote}">
+    <dl class="metrics" th:if="${market}">
         <div>
             <dt>Bid</dt>
-            <dd th:text="${quote.bid ?: '-'}">-</dd>
+            <dd th:text="${market.quote.bid ?: '-'}">-</dd>
         </div>
         <div>
             <dt>Ask</dt>
-            <dd th:text="${quote.ask ?: '-'}">-</dd>
+            <dd th:text="${market.quote.ask ?: '-'}">-</dd>
         </div>
         <div>
             <dt>24h Volume</dt>
-            <dd th:text="${quote.volume ?: '-'}">-</dd>
+            <dd th:text="${market.quote.volume ?: '-'}">-</dd>
         </div>
         <div>
             <dt>Trade ID</dt>
-            <dd th:text="${quote.tradeId ?: '-'}">-</dd>
+            <dd th:text="${market.quote.tradeId ?: '-'}">-</dd>
         </div>
     </dl>
 
-    <p class="updated" th:if="${quote}" th:text="'Updated ' + ${quote.quotedAt}">Updated now</p>
-    <p class="error" th:if="${error}" th:text="${error}">Could not load the latest ETH/USD price.</p>
+    <div class="indicators" th:if="${market}">
+        <article class="indicator-card">
+            <div>
+                <p class="indicator-name" th:text="${market.rsi.label}">RSI 14</p>
+                <p class="indicator-value" th:text="${market.rsi.value}">50.00</p>
+            </div>
+            <p class="indicator-status" th:text="${market.rsi.status}">Neutral</p>
+        </article>
+
+        <article class="indicator-card indicator-card-wide">
+            <div>
+                <p class="indicator-name" th:text="${market.macd.label}">MACD 12/26/9</p>
+                <p class="indicator-status" th:text="${market.macd.status}">Bullish momentum</p>
+            </div>
+            <dl class="indicator-details">
+                <div>
+                    <dt>MACD</dt>
+                    <dd th:text="${market.macd.macdLine}">+0.00</dd>
+                </div>
+                <div>
+                    <dt>Signal</dt>
+                    <dd th:text="${market.macd.signalLine}">+0.00</dd>
+                </div>
+                <div>
+                    <dt>Histogram</dt>
+                    <dd th:text="${market.macd.histogram}">+0.00</dd>
+                </div>
+            </dl>
+        </article>
+
+        <article class="indicator-card" th:each="average : ${market.movingAverages}">
+            <div>
+                <p class="indicator-name" th:text="${average.label}">MA 20</p>
+                <p class="indicator-value" th:text="${average.value}">$0.00</p>
+            </div>
+            <p class="indicator-status" th:text="${average.status}">Above trend</p>
+        </article>
+
+        <article class="indicator-card indicator-card-wide">
+            <div>
+                <p class="indicator-name">Correction / pullback</p>
+                <p class="indicator-value" th:text="${market.correction.correctionPercent}">0.00%</p>
+            </div>
+            <dl class="indicator-details">
+                <div>
+                    <dt>Swing high</dt>
+                    <dd th:text="${market.correction.swingHigh}">$0.00</dd>
+                </div>
+                <div>
+                    <dt>Swing low</dt>
+                    <dd th:text="${market.correction.swingLow}">$0.00</dd>
+                </div>
+                <div>
+                    <dt>Status</dt>
+                    <dd th:text="${market.correction.status}">Outside pullback zone</dd>
+                </div>
+            </dl>
+        </article>
+
+        <article class="indicator-card">
+            <div>
+                <p class="indicator-name">Candle status</p>
+                <p class="indicator-value compact-value" th:text="${market.candle.status}">Latest candle is green</p>
+            </div>
+            <p class="indicator-status">
+                Green: <span th:text="${market.candle.latestGreen ? 'Yes' : 'No'}">No</span>
+            </p>
+        </article>
+
+        <article class="indicator-card">
+            <div>
+                <p class="indicator-name">Resistance</p>
+                <p class="indicator-value compact-value" th:text="${market.resistance.nearestResistance}">$0.00</p>
+            </div>
+            <p class="indicator-status" th:text="${market.resistance.status}">Potential upside to nearest resistance</p>
+        </article>
+    </div>
+
+    <div class="checklist" th:if="${market}">
+        <p class="checklist-title">Confirmation checklist</p>
+        <ul>
+            <li th:each="item : ${market.signal.checklist}" th:classappend="${item.passed ? 'passed' : 'failed'}">
+                <span class="check-mark" th:text="${item.mark}">No</span>
+                <span th:text="${item.label}">RSI recovered above 30</span>
+            </li>
+        </ul>
+    </div>
+
+    <p class="updated" th:if="${market}" th:text="'Updated ' + ${market.quote.quotedAt}">Updated now</p>
+    <p class="error" th:if="${error}" th:text="${error}">Could not load the latest ETH/USD market data.</p>
 </section>
 </body>
 </html>

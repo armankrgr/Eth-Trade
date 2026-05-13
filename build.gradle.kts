@@ -1,3 +1,5 @@
+import org.springframework.boot.gradle.tasks.run.BootRun
+
 plugins {
 	kotlin("jvm") version "1.9.25"
 	kotlin("plugin.spring") version "1.9.25"
@@ -39,4 +41,17 @@ kotlin {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+}
+
+tasks.named<BootRun>("bootRun") {
+	val proxyPropertyNames = listOf(
+		"http.proxyHost",
+		"http.proxyPort",
+		"https.proxyHost",
+		"https.proxyPort",
+	)
+
+	systemProperties(proxyPropertyNames.mapNotNull { name ->
+		System.getProperty(name)?.let { name to it }
+	}.toMap())
 }
