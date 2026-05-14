@@ -12,48 +12,62 @@ import java.time.Instant
 class CryptoPriceService(
     restClientBuilder: RestClient.Builder,
     private val clock: Clock,
-    @Value("\${market.coinbase.base-url}") coinbaseBaseUrl: String,
+    @Value("\${market.kraken.base-url}") krakenBaseUrl: String,
 ) {
     private val restClient = restClientBuilder
-        .baseUrl(coinbaseBaseUrl)
+        .baseUrl(krakenBaseUrl)
         .defaultHeader(HttpHeaders.USER_AGENT, "eth-price-tracker")
         .build()
 
-    fun ethUsd(): PriceQuote {
-        val ticker = restClient.get()
-            .uri("/products/{productId}/ticker", "ETH-USD")
+    fun quote(instrument: MarketInstrument): PriceQuote {
+        val tickerResponse = restClient.get()
+            .uri("/0/public/Ticker?pair={pair}", instrument.krakenPair)
             .retrieve()
-            .body(CoinbaseTickerResponse::class.java)
-            ?: error("Coinbase returned an empty ticker response")
+            .body(KrakenTickerResponse::class.java)
+            ?: error("Kraken returned an empty ticker response")
+
+        require(tickerResponse.error.isEmpty()) { "Kraken ticker error: ${tickerResponse.error.joinToString()}" }
+        val ticker = tickerResponse.result.values.firstOrNull()
+            ?: error("Kraken returned no ${instrument.symbol} ticker data")
 
         return PriceQuote(
-            symbol = "ETH/USD",
-            price = ticker.price,
-            bid = ticker.bid,
-            ask = ticker.ask,
-            volume = ticker.volume,
-            tradeId = ticker.tradeId,
-            quotedAt = ticker.time ?: Instant.now(clock),
+            symbol = instrument.symbol,
+            price = ticker.lastTrade.firstOrNull() ?: error("Kraken returned no last ${instrument.symbol} trade price"),
+            bid = ticker.bid.firstOrNull(),
+            ask = ticker.ask.firstOrNull(),
+            volume = ticker.volume.getOrNull(1),
+            tradeId = null,
+            quotedAt = Instant.now(clock),
         )
     }
 
-    fun ethUsdCandles(): List<MarketCandle> {
-        val candles = restClient.get()
-            .uri("/products/{productId}/candles?granularity={granularity}", "ETH-USD", 3600)
+    fun candles(instrument: MarketInstrument): List<MarketCandle> {
+        val ohlcResponse = restClient.get()
+            .uri("/0/public/OHLC?pair={pair}&interval={interval}", instrument.krakenPair, 60)
             .retrieve()
-            .body(Array<Array<BigDecimal>>::class.java)
-            ?: error("Coinbase returned an empty candle response")
+            .body(KrakenOhlcResponse::class.java)
+            ?: error("Kraken returned an empty OHLC response")
+
+        require(ohlcResponse.error.isEmpty()) { "Kraken OHLC error: ${ohlcResponse.error.joinToString()}" }
+        val candles = ohlcResponse.result
+            .properties()
+            .asSequence()
+            .firstOrNull { it.key != "last" }
+            ?.value
+            ?: error("Kraken returned no ${instrument.symbol} candle data")
 
         return candles.map { row ->
-            require(row.size >= 6) { "Coinbase returned a candle with ${row.size} fields" }
+            require(row.size() >= 7) { "Kraken returned an OHLC candle with ${row.size()} fields" }
             MarketCandle(
-                openedAt = Instant.ofEpochSecond(row[0].toLong()),
-                low = row[1],
-                high = row[2],
-                open = row[3],
-                close = row[4],
-                volume = row[5],
+                openedAt = Instant.ofEpochSecond(row[0].asLong()),
+                open = row[1].asBigDecimal(),
+                high = row[2].asBigDecimal(),
+                low = row[3].asBigDecimal(),
+                close = row[4].asBigDecimal(),
+                volume = row[6].asBigDecimal(),
             )
         }.sortedBy { it.openedAt }
     }
+
+    private fun com.fasterxml.jackson.databind.JsonNode.asBigDecimal(): BigDecimal = BigDecimal(asText())
 }

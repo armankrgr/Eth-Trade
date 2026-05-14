@@ -1,8 +1,10 @@
 package com.armankrgr.ethpricetracker.web
 
+import com.armankrgr.ethpricetracker.btc.BtcMarketService
+import com.armankrgr.ethpricetracker.eth.EthMarketService
 import com.armankrgr.ethpricetracker.market.MacdIndicator
+import com.armankrgr.ethpricetracker.market.MarketInstrument
 import com.armankrgr.ethpricetracker.market.MarketSnapshot
-import com.armankrgr.ethpricetracker.market.MarketSnapshotService
 import com.armankrgr.ethpricetracker.market.MovingAverageIndicator
 import com.armankrgr.ethpricetracker.market.PriceQuote
 import com.armankrgr.ethpricetracker.market.RsiIndicator
@@ -21,7 +23,8 @@ import java.util.Locale
 
 @Controller
 class PriceController(
-    private val marketSnapshotService: MarketSnapshotService,
+    private val ethMarketService: EthMarketService,
+    private val btcMarketService: BtcMarketService,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val moneyFormat = NumberFormat.getCurrencyInstance(Locale.US)
@@ -34,26 +37,71 @@ class PriceController(
 
     @GetMapping("/")
     fun index(model: Model): String {
-        addQuoteModel(model)
+        model.addAttribute("markets", listOf(ethMarketService.instrument, btcMarketService.instrument))
         return "index"
     }
 
-    @GetMapping("/price")
-    fun price(model: Model): String {
-        addQuoteModel(model)
+    @GetMapping("/eth")
+    fun eth(model: Model): String {
+        addMarketModel(
+            model = model,
+            instrument = ethMarketService.instrument,
+            snapshotProvider = ethMarketService::snapshot,
+        )
+        return "market"
+    }
+
+    @GetMapping("/btc")
+    fun btc(model: Model): String {
+        addMarketModel(
+            model = model,
+            instrument = btcMarketService.instrument,
+            snapshotProvider = btcMarketService::snapshot,
+        )
+        return "market"
+    }
+
+    @GetMapping("/eth/price")
+    fun ethPrice(model: Model): String {
+        addQuoteModel(model, ethMarketService.instrument, ethMarketService::snapshot)
+        return "fragments/price-card :: priceCard"
+    }
+
+    @GetMapping("/btc/price")
+    fun btcPrice(model: Model): String {
+        addQuoteModel(model, btcMarketService.instrument, btcMarketService::snapshot)
         return "fragments/price-card :: priceCard"
     }
 
     @ResponseBody
     @GetMapping("/api/market/eth-usd")
-    fun ethUsdMarketSnapshot(): MarketSnapshot = marketSnapshotService.ethUsd()
+    fun ethUsdMarketSnapshot(): MarketSnapshot = ethMarketService.snapshot()
 
-    private fun addQuoteModel(model: Model) {
-        runCatching { marketSnapshotService.ethUsd() }
+    @ResponseBody
+    @GetMapping("/api/market/btc-usd")
+    fun btcUsdMarketSnapshot(): MarketSnapshot = btcMarketService.snapshot()
+
+    private fun addMarketModel(
+        model: Model,
+        instrument: MarketInstrument,
+        snapshotProvider: () -> MarketSnapshot,
+    ) {
+        model.addAttribute("instrument", instrument)
+        model.addAttribute("refreshUrl", "/${instrument.routeSegment}/price")
+        addQuoteModel(model, instrument, snapshotProvider)
+    }
+
+    private fun addQuoteModel(
+        model: Model,
+        instrument: MarketInstrument,
+        snapshotProvider: () -> MarketSnapshot,
+    ) {
+        model.addAttribute("refreshUrl", "/${instrument.routeSegment}/price")
+        runCatching { snapshotProvider() }
             .onSuccess { snapshot -> model.addAttribute("market", snapshot.toView()) }
             .onFailure { exception ->
-                logger.warn("Failed to load ETH/USD market data for the price card", exception)
-                model.addAttribute("error", "Could not load the latest ETH/USD market data.")
+                logger.warn("Failed to load ${instrument.symbol} market data for the price card", exception)
+                model.addAttribute("error", "Could not load the latest ${instrument.symbol} market data.")
             }
     }
 

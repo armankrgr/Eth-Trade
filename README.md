@@ -6,7 +6,7 @@ A practice project built like a real small Spring application:
 - Gradle wrapper
 - Thymeleaf server-rendered UI
 - HTMX refreshes for the price card
-- Coinbase public market data for `ETH-USD`
+- Kraken public exchange market data for `ETH/USD`
 
 ## Run locally
 
@@ -24,6 +24,9 @@ Then open:
 http://localhost:8080
 ```
 
+If your network needs a local proxy for market data, set `market.http.proxy.enabled=true`
+and update `market.http.proxy.host` / `market.http.proxy.port`.
+
 ## Test
 
 ```powershell
@@ -32,10 +35,11 @@ $env:Path="$env:JAVA_HOME\bin;$env:Path"
 .\gradlew.bat test
 ```
 
-The app calls Coinbase's free public endpoint:
+The app calls Kraken's free public endpoints:
 
 ```text
-https://api.exchange.coinbase.com/products/ETH-USD/ticker
+https://api.kraken.com/0/public/Ticker?pair=ETHUSD
+https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=60
 ```
 
 ## Next steps
