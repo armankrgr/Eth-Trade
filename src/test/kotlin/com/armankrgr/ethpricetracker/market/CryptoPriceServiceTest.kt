@@ -17,23 +17,26 @@ class CryptoPriceServiceTest {
     private val clock = Clock.fixed(Instant.parse("2026-05-13T12:00:00Z"), ZoneOffset.UTC)
 
     @Test
-    fun `loads ETH USD ticker from Coinbase`() {
+    fun `loads ETH USD ticker from Kraken`() {
         val restClientBuilder = RestClient.builder()
         val server = MockRestServiceServer.bindTo(restClientBuilder).build()
-        val service = CryptoPriceService(restClientBuilder, clock, "https://api.exchange.coinbase.com")
+        val service = CryptoPriceService(restClientBuilder, clock, "https://api.kraken.com")
 
-        server.expect(requestTo("https://api.exchange.coinbase.com/products/ETH-USD/ticker"))
+        server.expect(requestTo("https://api.kraken.com/0/public/Ticker?pair=ETHUSD"))
             .andExpect(header("User-Agent", "eth-price-tracker"))
             .andRespond(
                 withSuccess(
                     """
                     {
-                      "price": "3125.44",
-                      "bid": "3125.43",
-                      "ask": "3125.45",
-                      "volume": "12345.67",
-                      "trade_id": 998877,
-                      "time": "2026-05-13T11:59:58Z"
+                      "error": [],
+                      "result": {
+                        "XETHZUSD": {
+                          "a": ["3125.45", "1", "1.000"],
+                          "b": ["3125.43", "2", "2.000"],
+                          "c": ["3125.44", "0.00334418"],
+                          "v": ["2437.30", "12345.67"]
+                        }
+                      }
                     }
                     """.trimIndent(),
                     MediaType.APPLICATION_JSON,
@@ -47,26 +50,32 @@ class CryptoPriceServiceTest {
         assertThat(quote.bid).isEqualByComparingTo(BigDecimal("3125.43"))
         assertThat(quote.ask).isEqualByComparingTo(BigDecimal("3125.45"))
         assertThat(quote.volume).isEqualByComparingTo(BigDecimal("12345.67"))
-        assertThat(quote.tradeId).isEqualTo(998877)
-        assertThat(quote.quotedAt).isEqualTo(Instant.parse("2026-05-13T11:59:58Z"))
+        assertThat(quote.tradeId).isNull()
+        assertThat(quote.quotedAt).isEqualTo(Instant.parse("2026-05-13T12:00:00Z"))
         server.verify()
     }
 
     @Test
-    fun `loads ETH USD candles from Coinbase oldest first`() {
+    fun `loads ETH USD candles from Kraken oldest first`() {
         val restClientBuilder = RestClient.builder()
         val server = MockRestServiceServer.bindTo(restClientBuilder).build()
-        val service = CryptoPriceService(restClientBuilder, clock, "https://api.exchange.coinbase.com")
+        val service = CryptoPriceService(restClientBuilder, clock, "https://api.kraken.com")
 
-        server.expect(requestTo("https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=3600"))
+        server.expect(requestTo("https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=60"))
             .andExpect(header("User-Agent", "eth-price-tracker"))
             .andRespond(
                 withSuccess(
                     """
-                    [
-                      [1770003600, 3002.00, 3025.00, 3010.00, 3020.00, 50.00],
-                      [1770000000, 2980.00, 3010.00, 2990.00, 3005.00, 45.00]
-                    ]
+                    {
+                      "error": [],
+                      "result": {
+                        "XETHZUSD": [
+                          [1770003600, "3010.00", "3025.00", "3002.00", "3020.00", "3018.00", "50.00", 25],
+                          [1770000000, "2990.00", "3010.00", "2980.00", "3005.00", "3001.00", "45.00", 20]
+                        ],
+                        "last": 1770003600
+                      }
+                    }
                     """.trimIndent(),
                     MediaType.APPLICATION_JSON,
                 ),
@@ -76,7 +85,11 @@ class CryptoPriceServiceTest {
 
         assertThat(candles).hasSize(2)
         assertThat(candles.first().openedAt).isEqualTo(Instant.ofEpochSecond(1770000000))
+        assertThat(candles.first().open).isEqualByComparingTo(BigDecimal("2990.00"))
+        assertThat(candles.first().high).isEqualByComparingTo(BigDecimal("3010.00"))
+        assertThat(candles.first().low).isEqualByComparingTo(BigDecimal("2980.00"))
         assertThat(candles.first().close).isEqualByComparingTo(BigDecimal("3005.00"))
+        assertThat(candles.first().volume).isEqualByComparingTo(BigDecimal("45.00"))
         assertThat(candles.last().openedAt).isEqualTo(Instant.ofEpochSecond(1770003600))
         assertThat(candles.last().close).isEqualByComparingTo(BigDecimal("3020.00"))
         server.verify()
