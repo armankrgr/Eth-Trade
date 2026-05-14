@@ -16,19 +16,19 @@ class MarketHttpClientConfig(
 ) {
     @Bean
     fun restClientBuilder(): RestClient.Builder {
-        val builder = RestClient.builder()
+        val requestFactory = SimpleClientHttpRequestFactory()
+        requestFactory.setConnectTimeout(10_000)
+        requestFactory.setReadTimeout(10_000)
 
         if (proxyEnabled && proxyHost.isNotBlank() && proxyPort > 0) {
-            val requestFactory = SimpleClientHttpRequestFactory()
             requestFactory.setProxy(
                 Proxy(
                     Proxy.Type.HTTP,
                     InetSocketAddress(proxyHost, proxyPort),
                 ),
             )
-            builder.requestFactory(requestFactory)
         }
 
-        return builder
+        return RestClient.builder().requestFactory(requestFactory)
     }
 }
