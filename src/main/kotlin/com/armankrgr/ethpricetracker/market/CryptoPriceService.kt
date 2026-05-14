@@ -19,20 +19,20 @@ class CryptoPriceService(
         .defaultHeader(HttpHeaders.USER_AGENT, "eth-price-tracker")
         .build()
 
-    fun ethUsd(): PriceQuote {
+    fun quote(instrument: MarketInstrument): PriceQuote {
         val tickerResponse = restClient.get()
-            .uri("/0/public/Ticker?pair={pair}", "ETHUSD")
+            .uri("/0/public/Ticker?pair={pair}", instrument.krakenPair)
             .retrieve()
             .body(KrakenTickerResponse::class.java)
             ?: error("Kraken returned an empty ticker response")
 
         require(tickerResponse.error.isEmpty()) { "Kraken ticker error: ${tickerResponse.error.joinToString()}" }
         val ticker = tickerResponse.result.values.firstOrNull()
-            ?: error("Kraken returned no ETH/USD ticker data")
+            ?: error("Kraken returned no ${instrument.symbol} ticker data")
 
         return PriceQuote(
-            symbol = "ETH/USD",
-            price = ticker.lastTrade.firstOrNull() ?: error("Kraken returned no last ETH/USD trade price"),
+            symbol = instrument.symbol,
+            price = ticker.lastTrade.firstOrNull() ?: error("Kraken returned no last ${instrument.symbol} trade price"),
             bid = ticker.bid.firstOrNull(),
             ask = ticker.ask.firstOrNull(),
             volume = ticker.volume.getOrNull(1),
@@ -41,9 +41,9 @@ class CryptoPriceService(
         )
     }
 
-    fun ethUsdCandles(): List<MarketCandle> {
+    fun candles(instrument: MarketInstrument): List<MarketCandle> {
         val ohlcResponse = restClient.get()
-            .uri("/0/public/OHLC?pair={pair}&interval={interval}", "ETHUSD", 60)
+            .uri("/0/public/OHLC?pair={pair}&interval={interval}", instrument.krakenPair, 60)
             .retrieve()
             .body(KrakenOhlcResponse::class.java)
             ?: error("Kraken returned an empty OHLC response")
@@ -54,7 +54,7 @@ class CryptoPriceService(
             .asSequence()
             .firstOrNull { it.key != "last" }
             ?.value
-            ?: error("Kraken returned no ETH/USD candle data")
+            ?: error("Kraken returned no ${instrument.symbol} candle data")
 
         return candles.map { row ->
             require(row.size() >= 7) { "Kraken returned an OHLC candle with ${row.size()} fields" }

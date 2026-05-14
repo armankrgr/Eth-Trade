@@ -3,24 +3,33 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ETH/USD Tracker</title>
+    <title>Crypto Market Tracker</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
-    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
 <main class="shell">
-    <section class="workspace">
+    <section class="workspace selector-workspace">
         <div class="intro">
             <div>
                 <p class="eyebrow">Kraken public market data</p>
-                <h1>ETH/USD Tracker</h1>
+                <h1>Crypto Market Tracker</h1>
             </div>
             <p class="summary">
-                Live Ethereum spot pricing with technical signals and HTMX refreshes.
+                Choose a market module to review live spot pricing, trend signals, and confirmation checks.
             </p>
         </div>
 
-        <div th:replace="~{fragments/price-card :: priceCard}"></div>
+        <nav class="market-selector" aria-label="Market modules">
+            <a
+                class="market-button"
+                th:each="market : ${markets}"
+                th:href="@{/{marketRoute}(marketRoute=${market.routeSegment})}"
+            >
+                <span class="market-code" th:text="${market.code}">ETH</span>
+                <span class="market-name" th:text="${market.displayName}">Ethereum</span>
+                <span class="market-symbol" th:text="${market.symbol}">ETH/USD</span>
+            </a>
+        </nav>
     </section>
 </main>
 </body>

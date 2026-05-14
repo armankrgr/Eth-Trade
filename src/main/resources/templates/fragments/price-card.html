@@ -4,7 +4,7 @@
 <section
     class="price-card"
     th:fragment="priceCard"
-    hx-get="/price"
+    th:attr="hx-get=${refreshUrl}"
     hx-trigger="every 15s"
     hx-swap="outerHTML"
 >

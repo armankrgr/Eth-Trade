@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${instrument.symbol} + ' Tracker'">Crypto Tracker</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body>
+<main class="shell">
+    <section class="workspace">
+        <div class="intro">
+            <div>
+                <a class="back-link" th:href="@{/}">All markets</a>
+                <p class="eyebrow">Kraken public market data</p>
+                <h1 th:text="${instrument.symbol} + ' Tracker'">ETH/USD Tracker</h1>
+            </div>
+            <p class="summary" th:text="'Live ' + ${instrument.displayName} + ' spot pricing with technical signals and HTMX refreshes.'">
+                Live spot pricing with technical signals and HTMX refreshes.
+            </p>
+        </div>
+
+        <div th:replace="~{fragments/price-card :: priceCard}"></div>
+    </section>
+</main>
+</body>
+</html>
+
