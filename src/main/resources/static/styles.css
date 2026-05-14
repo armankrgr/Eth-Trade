@@ -32,15 +32,21 @@ body {
     min-height: 100vh;
     display: grid;
     place-items: center;
-    padding: 32px 18px;
+    padding: 20px 18px;
 }
 
 .workspace {
-    width: min(920px, 100%);
+    width: min(1120px, 100%);
     display: grid;
-    grid-template-columns: 1fr 380px;
-    gap: 36px;
-    align-items: center;
+    gap: 16px;
+    align-items: start;
+}
+
+.intro {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    align-items: end;
 }
 
 .eyebrow,
@@ -51,7 +57,7 @@ dt,
 }
 
 .eyebrow {
-    margin: 0 0 12px;
+    margin: 0 0 8px;
     font-size: 0.82rem;
     font-weight: 700;
     letter-spacing: 0;
@@ -60,23 +66,27 @@ dt,
 
 h1 {
     margin: 0;
-    font-size: clamp(2.4rem, 8vw, 4.75rem);
-    line-height: 0.95;
+    font-size: clamp(2rem, 5vw, 3.4rem);
+    line-height: 1;
     letter-spacing: 0;
 }
 
 .summary {
-    max-width: 520px;
-    margin: 22px 0 0;
+    max-width: 390px;
+    margin: 0;
     color: var(--muted);
-    font-size: 1.08rem;
-    line-height: 1.7;
+    font-size: 0.98rem;
+    line-height: 1.5;
 }
 
 .price-card {
     width: 100%;
-    min-height: 760px;
-    padding: 24px;
+    min-height: auto;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 12px;
+    align-items: stretch;
+    padding: 16px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel);
@@ -84,8 +94,10 @@ h1 {
 }
 
 .signal-card {
-    margin-bottom: 22px;
-    padding: 18px;
+    grid-column: 1 / span 7;
+    grid-row: 1 / span 2;
+    margin-bottom: 0;
+    padding: 14px;
     border: 1px solid var(--line);
     border-radius: 8px;
 }
@@ -126,8 +138,8 @@ h1 {
 }
 
 .signal-card h2 {
-    margin: 6px 0 0;
-    font-size: 1.45rem;
+    margin: 4px 0 0;
+    font-size: 1.25rem;
     line-height: 1.15;
 }
 
@@ -147,12 +159,12 @@ h1 {
 }
 
 .signal-score {
-    font-size: 2rem;
+    font-size: 1.65rem;
     font-weight: 900;
 }
 
 .signal-copy {
-    margin-top: 12px;
+    margin-top: 10px;
     line-height: 1.45;
 }
 
@@ -160,7 +172,7 @@ h1 {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
-    margin: 14px 0 0;
+    margin: 10px 0 0;
 }
 
 .signal-targets div {
@@ -168,17 +180,23 @@ h1 {
 }
 
 .risk-warning {
-    margin-top: 12px;
+    margin-top: 10px;
     color: var(--muted);
     font-size: 0.86rem;
     font-weight: 700;
 }
 
 .price-main {
+    grid-column: 8 / -1;
+    grid-row: 1;
     display: flex;
     justify-content: space-between;
-    gap: 18px;
+    gap: 14px;
     align-items: flex-start;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fbfdfc;
 }
 
 .label {
@@ -189,7 +207,7 @@ h1 {
 
 .price {
     margin: 0;
-    font-size: clamp(2rem, 8vw, 3.25rem);
+    font-size: clamp(1.8rem, 5vw, 2.55rem);
     line-height: 1.05;
     font-weight: 800;
 }
@@ -205,29 +223,32 @@ h1 {
 }
 
 .metrics {
+    grid-column: 8 / -1;
+    grid-row: 2;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    margin: 28px 0 0;
+    gap: 10px;
+    margin: 0;
 }
 
 .indicators {
+    grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
-    margin: 20px 0 0;
+    margin: 0;
 }
 
 .indicator-card {
-    min-height: 104px;
-    padding: 14px;
+    min-height: 92px;
+    padding: 12px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: #ffffff;
 }
 
 .indicator-card-wide {
-    grid-column: 1 / -1;
+    grid-column: span 2;
 }
 
 .indicator-name,
@@ -242,8 +263,8 @@ h1 {
 }
 
 .indicator-value {
-    margin: 8px 0 0;
-    font-size: 1.35rem;
+    margin: 6px 0 0;
+    font-size: 1.18rem;
     font-weight: 850;
 }
 
@@ -253,22 +274,23 @@ h1 {
 }
 
 .indicator-status {
-    margin-top: 10px;
+    margin-top: 8px;
     color: var(--accent);
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     font-weight: 800;
 }
 
 .indicator-details {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    margin: 14px 0 0;
+    gap: 8px;
+    margin: 10px 0 0;
 }
 
 .checklist {
-    margin-top: 18px;
-    padding-top: 16px;
+    grid-column: 1 / -1;
+    margin-top: 0;
+    padding-top: 12px;
     border-top: 1px solid var(--line);
 }
 
@@ -281,8 +303,8 @@ h1 {
 
 .checklist ul {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 12px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 10px;
     padding: 0;
     margin: 0;
     list-style: none;
@@ -325,8 +347,8 @@ h1 {
 }
 
 .metrics div {
-    min-height: 74px;
-    padding: 14px;
+    min-height: auto;
+    padding: 12px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: #fbfdfc;
@@ -338,15 +360,16 @@ dt {
 }
 
 dd {
-    margin: 8px 0 0;
-    font-size: 1rem;
+    margin: 6px 0 0;
+    font-size: 0.94rem;
     font-weight: 750;
     overflow-wrap: anywhere;
 }
 
 .updated,
 .error {
-    margin: 22px 0 0;
+    grid-column: 1 / -1;
+    margin: 0;
     font-size: 0.92rem;
 }
 
@@ -355,27 +378,53 @@ dd {
     font-weight: 700;
 }
 
-@media (max-width: 760px) {
-    .workspace {
-        grid-template-columns: 1fr;
-        gap: 26px;
+@media (max-width: 900px) {
+    .intro {
+        display: grid;
+        gap: 12px;
     }
 
-    .price-card {
-        min-height: auto;
+    .summary {
+        max-width: none;
+    }
+
+    .signal-card,
+    .price-main,
+    .metrics {
+        grid-column: 1 / -1;
     }
 
     .indicators {
-        grid-template-columns: 1fr;
+        grid-template-columns: 1fr 1fr;
     }
 
     .indicator-card-wide {
-        grid-column: auto;
+        grid-column: 1 / -1;
+    }
+
+    .checklist ul {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+@media (max-width: 560px) {
+    .shell {
+        padding: 12px;
+    }
+
+    .price-card {
+        grid-template-columns: 1fr;
+        padding: 12px;
+    }
+
+    .metrics,
+    .indicators,
+    .checklist ul {
+        grid-template-columns: 1fr;
     }
 
     .signal-header,
-    .signal-targets,
-    .checklist ul {
+    .signal-targets {
         grid-template-columns: 1fr;
     }
 
