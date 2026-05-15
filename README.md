@@ -1,4 +1,4 @@
-# ETH Price Tracker
+# Market Signal Dashboard
 
 A practice project built like a real small Spring application:
 
@@ -6,7 +6,7 @@ A practice project built like a real small Spring application:
 - Gradle wrapper
 - Thymeleaf server-rendered UI
 - HTMX refreshes for the price card
-- Kraken public exchange market data for `ETH/USD`
+- Kraken public exchange market data for modular markets like `ETH/USD` and `BTC/USD`
 
 ## Run locally
 
@@ -15,7 +15,7 @@ Use Java 21:
 ```powershell
 $env:JAVA_HOME='C:\Program Files\Java\jdk-21'
 $env:Path="$env:JAVA_HOME\bin;$env:Path"
-.\gradlew.bat bootRun
+.\gradlew.bat :web-app:bootRun
 ```
 
 Then open:
@@ -24,8 +24,16 @@ Then open:
 http://localhost:8080
 ```
 
-If your network needs a local proxy for market data, set `market.http.proxy.enabled=true`
-and update `market.http.proxy.host` / `market.http.proxy.port`.
+Market data uses safe defaults in `application.properties`. Local proxy settings can live in ignored `application-local.properties`:
+
+```properties
+market.http.proxy.enabled=true
+market.http.proxy.type=HTTP
+market.http.proxy.host=127.0.0.1
+market.http.proxy.port=10809
+```
+
+If your proxy is SOCKS instead of HTTP, change `market.http.proxy.type=SOCKS`.
 
 ## Test
 

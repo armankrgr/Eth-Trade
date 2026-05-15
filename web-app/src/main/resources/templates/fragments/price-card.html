@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section
+    class="price-card"
+    th:fragment="priceCard"
+    th:attr="hx-get=${refreshUrl}"
+    hx-trigger="every 15s"
+    hx-swap="outerHTML"
+>
+    <article class="signal-card" th:if="${market}" th:classappend="${market.signal.colorClass}">
+        <div class="signal-header">
+            <div>
+                <p class="signal-kicker">
+                    <span>Technical analysis signal</span>
+                    <button class="tip-button" type="button" th:title="${market.signal.tip}" aria-label="Signal tip">?</button>
+                </p>
+                <h2 th:text="${market.signal.title}">Waiting for confirmation</h2>
+            </div>
+            <div class="signal-score-block">
+                <p class="signal-score-label">
+                    <span>Confidence</span>
+                    <button class="tip-button" type="button" th:title="${market.signal.scoreTip}" aria-label="Confidence tip">?</button>
+                </p>
+                <p class="signal-score" th:text="${market.signal.score}">0%</p>
+            </div>
+        </div>
+        <p class="signal-copy" th:text="${market.signal.explanation}">Waiting for stronger confirmation.</p>
+        <dl class="signal-targets">
+            <div>
+                <dt>
+                    <span>Nearest resistance</span>
+                    <button class="tip-button" type="button" th:title="${market.resistance.tip}" aria-label="Nearest resistance tip">?</button>
+                </dt>
+                <dd th:text="${market.resistance.nearestResistance}">No clear nearby resistance found</dd>
+            </div>
+            <div>
+                <dt>
+                    <span>Potential upside to nearest resistance</span>
+                    <button class="tip-button" type="button" th:title="${market.resistance.upsidePercentTip}" aria-label="Upside tip">?</button>
+                </dt>
+                <dd th:text="${market.resistance.upsidePercent}">-</dd>
+            </div>
+        </dl>
+        <p class="risk-warning" th:if="${market.signal.riskWarning}" th:text="${market.signal.riskWarning}">
+            Informational only, not financial advice.
+        </p>
+        <p class="risk-warning" th:unless="${market.signal.riskWarning}">
+            Informational only, not financial advice.
+        </p>
+    </article>
+
+    <div class="price-main" th:if="${market}">
+        <div>
+            <p class="label">
+                <span th:text="${market.quote.symbol}">ETH/USD</span>
+                <button class="tip-button" type="button" th:title="${market.quote.priceTip}" aria-label="Price tip">?</button>
+            </p>
+            <p class="price" th:text="${market.quote.price}">$0.00</p>
+        </div>
+        <span class="status">Live</span>
+    </div>
+
+    <dl class="metrics" th:if="${market}">
+        <div>
+            <dt>
+                <span>Bid</span>
+                <button class="tip-button" type="button" th:title="${market.quote.bidTip}" aria-label="Bid tip">?</button>
+            </dt>
+            <dd th:text="${market.quote.bid ?: '-'}">-</dd>
+        </div>
+        <div>
+            <dt>
+                <span>Ask</span>
+                <button class="tip-button" type="button" th:title="${market.quote.askTip}" aria-label="Ask tip">?</button>
+            </dt>
+            <dd th:text="${market.quote.ask ?: '-'}">-</dd>
+        </div>
+        <div>
+            <dt>
+                <span>24h Volume</span>
+                <button class="tip-button" type="button" th:title="${market.quote.volumeTip}" aria-label="Volume tip">?</button>
+            </dt>
+            <dd th:text="${market.quote.volume ?: '-'}">-</dd>
+        </div>
+        <div>
+            <dt>
+                <span>Trade ID</span>
+                <button class="tip-button" type="button" th:title="${market.quote.tradeIdTip}" aria-label="Trade ID tip">?</button>
+            </dt>
+            <dd th:text="${market.quote.tradeId ?: '-'}">-</dd>
+        </div>
+    </dl>
+
+    <div class="indicators" th:if="${market}">
+        <article class="indicator-card">
+            <div>
+                <p class="indicator-name">
+                    <span th:text="${market.rsi.label}">RSI 14</span>
+                    <button class="tip-button" type="button" th:title="${market.rsi.tip}" aria-label="RSI tip">?</button>
+                </p>
+                <p class="indicator-value" th:text="${market.rsi.value}">50.00</p>
+            </div>
+            <p class="indicator-status" th:text="${market.rsi.status}">Neutral</p>
+        </article>
+
+        <article class="indicator-card indicator-card-wide">
+            <div>
+                <p class="indicator-name">
+                    <span th:text="${market.macd.label}">MACD 12/26/9</span>
+                    <button class="tip-button" type="button" th:title="${market.macd.tip}" aria-label="MACD tip">?</button>
+                </p>
+                <p class="indicator-status" th:text="${market.macd.status}">Bullish momentum</p>
+            </div>
+            <dl class="indicator-details">
+                <div>
+                    <dt>
+                        <span>MACD</span>
+                        <button class="tip-button" type="button" th:title="${market.macd.macdLineTip}" aria-label="MACD line tip">?</button>
+                    </dt>
+                    <dd th:text="${market.macd.macdLine}">+0.00</dd>
+                </div>
+                <div>
+                    <dt>
+                        <span>Signal</span>
+                        <button class="tip-button" type="button" th:title="${market.macd.signalLineTip}" aria-label="MACD signal tip">?</button>
+                    </dt>
+                    <dd th:text="${market.macd.signalLine}">+0.00</dd>
+                </div>
+                <div>
+                    <dt>
+                        <span>Histogram</span>
+                        <button class="tip-button" type="button" th:title="${market.macd.histogramTip}" aria-label="MACD histogram tip">?</button>
+                    </dt>
+                    <dd th:text="${market.macd.histogram}">+0.00</dd>
+                </div>
+            </dl>
+        </article>
+
+        <article class="indicator-card" th:each="average : ${market.movingAverages}">
+            <div>
+                <p class="indicator-name">
+                    <span th:text="${average.label}">MA 20</span>
+                    <button class="tip-button" type="button" th:title="${average.tip}" aria-label="Moving average tip">?</button>
+                </p>
+                <p class="indicator-value" th:text="${average.value}">$0.00</p>
+            </div>
+            <p class="indicator-status" th:text="${average.status}">Above trend</p>
+        </article>
+
+        <article class="indicator-card indicator-card-wide">
+            <div>
+                <p class="indicator-name">
+                    <span>Correction / pullback</span>
+                    <button class="tip-button" type="button" th:title="${market.correction.tip}" aria-label="Correction tip">?</button>
+                </p>
+                <p class="indicator-value" th:text="${market.correction.correctionPercent}">0.00%</p>
+            </div>
+            <dl class="indicator-details">
+                <div>
+                    <dt>
+                        <span>Swing high</span>
+                        <button class="tip-button" type="button" th:title="${market.correction.swingHighTip}" aria-label="Swing high tip">?</button>
+                    </dt>
+                    <dd th:text="${market.correction.swingHigh}">$0.00</dd>
+                </div>
+                <div>
+                    <dt>
+                        <span>Swing low</span>
+                        <button class="tip-button" type="button" th:title="${market.correction.swingLowTip}" aria-label="Swing low tip">?</button>
+                    </dt>
+                    <dd th:text="${market.correction.swingLow}">$0.00</dd>
+                </div>
+                <div>
+                    <dt>
+                        <span>Status</span>
+                        <button class="tip-button" type="button" th:title="${market.correction.statusTip}" aria-label="Correction status tip">?</button>
+                    </dt>
+                    <dd th:text="${market.correction.status}">Outside pullback zone</dd>
+                </div>
+            </dl>
+        </article>
+
+        <article class="indicator-card">
+            <div>
+                <p class="indicator-name">
+                    <span>Candle status</span>
+                    <button class="tip-button" type="button" th:title="${market.candle.tip}" aria-label="Candle tip">?</button>
+                </p>
+                <p class="indicator-value compact-value" th:text="${market.candle.status}">Latest candle is green</p>
+            </div>
+            <p class="indicator-status">
+                Green:
+                <span th:text="${market.candle.latestGreen ? 'Yes' : 'No'}">No</span>
+                <button class="tip-button" type="button" th:title="${market.candle.latestGreenTip}" aria-label="Green candle tip">?</button>
+            </p>
+        </article>
+
+        <article class="indicator-card">
+            <div>
+                <p class="indicator-name">
+                    <span>Resistance</span>
+                    <button class="tip-button" type="button" th:title="${market.resistance.tip}" aria-label="Resistance tip">?</button>
+                </p>
+                <p class="indicator-value compact-value" th:text="${market.resistance.nearestResistance}">$0.00</p>
+            </div>
+            <p class="indicator-status" th:text="${market.resistance.status}">Potential upside to nearest resistance</p>
+        </article>
+    </div>
+
+    <div class="checklist" th:if="${market}">
+        <p class="checklist-title">Confirmation checklist</p>
+        <ul>
+            <li th:each="item : ${market.signal.checklist}" th:classappend="${item.passed ? 'passed' : 'failed'}">
+                <span class="check-mark" th:text="${item.mark}">No</span>
+                <span th:text="${item.label}">RSI recovered above 30</span>
+                <button class="tip-button" type="button" th:title="${item.tip}" aria-label="Checklist item tip">?</button>
+            </li>
+        </ul>
+    </div>
+
+    <p class="updated" th:if="${market}" th:text="'Updated ' + ${market.quote.quotedAt}">Updated now</p>
+    <p class="error" th:if="${error}" th:text="${error}">Could not load the latest ETH/USD market data.</p>
+</section>
+</body>
+</html>
