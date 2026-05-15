@@ -5,4 +5,9 @@ pluginManagement {
     }
 }
 
-rootProject.name = "eth-price-tracker"
+rootProject.name = "market-signal-dashboard"
+
+include("market")
+include("eth")
+include("btc")
+include("web-app")

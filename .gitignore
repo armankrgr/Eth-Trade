@@ -1,6 +1,6 @@
 HELP.md
 .gradle
-build/
+**/build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
 !**/src/test/**/build/
@@ -38,3 +38,30 @@ out/
 
 ### Kotlin ###
 .kotlin
+
+### Local environment ###
+.env
+.env.*
+!.env.example
+local.properties
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+
+### Logs and runtime files ###
+*.log
+*.pid
+*.hprof
+hs_err_pid*
+replay_pid*
+
+### OS files ###
+.DS_Store
+Thumbs.db
+desktop.ini
+
+### Temporary files ###
+*.tmp
+*.temp
+*.swp
+*.swo
