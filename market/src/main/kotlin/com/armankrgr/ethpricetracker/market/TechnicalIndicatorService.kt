@@ -1,16 +1,27 @@
 package com.armankrgr.ethpricetracker.market
 
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 @Service
-class TechnicalIndicatorService {
+class TechnicalIndicatorService(
+    @Value("\${market.signals.weights.trend:25}") private val trendWeight: Int = 25,
+    @Value("\${market.signals.weights.momentum:25}") private val momentumWeight: Int = 25,
+    @Value("\${market.signals.weights.mean-reversion:15}") private val meanReversionWeight: Int = 15,
+    @Value("\${market.signals.weights.risk-reward:20}") private val riskRewardWeight: Int = 20,
+    @Value("\${market.signals.weights.candle:10}") private val candleWeight: Int = 10,
+    @Value("\${market.signals.weights.volume-liquidity:5}") private val volumeLiquidityWeight: Int = 5,
+) {
     fun calculate(quote: PriceQuote, candles: List<MarketCandle>): MarketSnapshot {
         val closes = candles.map { it.close.toDouble() }
         require(closes.size >= 50) { "At least 50 candles are required to calculate indicators" }
+        val longSignal = signal(quote, closes, candles)
+        val shortSignal = shortSignal(quote, closes, candles)
 
         return MarketSnapshot(
             quote = quote,
@@ -24,10 +35,82 @@ class TechnicalIndicatorService {
             candlePattern = candlePattern(candles),
             resistance = resistance(quote.price.toDouble(), candles),
             support = support(quote.price.toDouble(), candles),
-            signal = signal(quote.price.toDouble(), closes, candles),
-            shortSignal = shortSignal(quote.price.toDouble(), closes, candles),
+            decision = decision(longSignal, shortSignal, quote, candles),
+            signal = longSignal,
+            shortSignal = shortSignal,
             generatedAt = quote.quotedAt,
         )
+    }
+
+    private fun decision(
+        longSignal: TradingSignal,
+        shortSignal: TradingSignal,
+        quote: PriceQuote,
+        candles: List<MarketCandle>,
+    ): TradingDecision {
+        val scoreGap = 15
+        val selected = when {
+            longSignal.riskLevel != TradeRiskLevel.NO_TRADE &&
+                longSignal.score >= shortSignal.score + scoreGap -> TradeDirection.LONG
+            shortSignal.riskLevel != TradeRiskLevel.NO_TRADE &&
+                shortSignal.score >= longSignal.score + scoreGap -> TradeDirection.SHORT
+            longSignal.score >= 40 && longSignal.score > shortSignal.score -> TradeDirection.LONG
+            shortSignal.score >= 40 && shortSignal.score > longSignal.score -> TradeDirection.SHORT
+            else -> TradeDirection.NONE
+        }
+
+        val selectedSignal = when (selected) {
+            TradeDirection.LONG -> longSignal
+            TradeDirection.SHORT -> shortSignal
+            TradeDirection.NONE -> null
+        }
+        val tradable = selectedSignal?.riskLevel in setOf(
+            TradeRiskLevel.RISKY_SETUP,
+            TradeRiskLevel.CONFIRMED_SETUP,
+            TradeRiskLevel.STRONG_SETUP,
+        )
+
+        return when (selected) {
+            TradeDirection.LONG -> TradingDecision(
+                title = when (selectedSignal!!.riskLevel) {
+                    TradeRiskLevel.WATCH -> "Watch buy"
+                    TradeRiskLevel.RISKY_SETUP -> "Risky buy setup"
+                    TradeRiskLevel.CONFIRMED_SETUP -> "Confirmed buy setup"
+                    TradeRiskLevel.STRONG_SETUP -> "Strong buy setup"
+                    TradeRiskLevel.NO_TRADE -> "Wait"
+                },
+                color = selectedSignal.color,
+                direction = TradeDirection.LONG,
+                riskLevel = selectedSignal.riskLevel,
+                tradable = tradable,
+                explanation = decisionExplanation(TradeDirection.LONG, selectedSignal, shortSignal),
+                plan = if (tradable) tradePlan(TradeDirection.LONG, quote.price.toDouble(), candles) else null,
+            )
+            TradeDirection.SHORT -> TradingDecision(
+                title = when (selectedSignal!!.riskLevel) {
+                    TradeRiskLevel.WATCH -> "Watch sell"
+                    TradeRiskLevel.RISKY_SETUP -> "Risky sell setup"
+                    TradeRiskLevel.CONFIRMED_SETUP -> "Confirmed sell setup"
+                    TradeRiskLevel.STRONG_SETUP -> "Strong sell setup"
+                    TradeRiskLevel.NO_TRADE -> "Wait"
+                },
+                color = selectedSignal.color,
+                direction = TradeDirection.SHORT,
+                riskLevel = selectedSignal.riskLevel,
+                tradable = tradable,
+                explanation = decisionExplanation(TradeDirection.SHORT, selectedSignal, longSignal),
+                plan = if (tradable) tradePlan(TradeDirection.SHORT, quote.price.toDouble(), candles) else null,
+            )
+            TradeDirection.NONE -> TradingDecision(
+                title = "Wait",
+                color = SignalColor.RED,
+                direction = TradeDirection.NONE,
+                riskLevel = TradeRiskLevel.NO_TRADE,
+                tradable = false,
+                explanation = "No clear trade. A weak buy score does not create a sell signal, and a weak sell score does not create a buy signal.",
+                plan = null,
+            )
+        }
     }
 
     private fun rsi(closes: List<Double>, period: Int = 14): RsiIndicator {
@@ -240,74 +323,123 @@ class TechnicalIndicatorService {
         )
     }
 
-    private fun signal(price: Double, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
+    private fun signal(quote: PriceQuote, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
+        val price = quote.price.toDouble()
         val rsi = rsi(closes)
         val macd = macd(closes)
         val ma20 = movingAverage(20, BigDecimal.valueOf(price), closes)
         val ma50 = movingAverage(50, BigDecimal.valueOf(price), closes)
         val correction = correction(price, candles)
         val candle = candlePattern(candles)
+        val resistance = resistance(price, candles)
+        val support = support(price, candles)
 
         val priceAboveMa20 = price >= ma20.value
         val ma20AboveMa50 = ma20.value >= ma50.value
         val priceBelowMa20AndMa50 = price < ma20.value && price < ma50.value
+        val macdBullish = !macd.bearish
+        val roomToResistance = resistance.upsidePercent?.let { it >= 2.0 } ?: true
+        val notTooCloseToSupport = support.downsidePercent?.let { it >= 1.0 } ?: true
+        val spreadOk = quote.bid != null && quote.ask != null &&
+            ((quote.ask.toDouble() - quote.bid.toDouble()) / price) * 100.0 <= 0.35
 
         val scoringItems = listOf(
-            SignalScore("RSI recovered above 30", rsi.recoveredAbove30, 20, "RSI crossed upward above the oversold line."),
-            SignalScore("RSI moving upward", rsi.movingUpward, 10, "RSI is improving compared with the previous candle."),
-            SignalScore("MACD bullish crossover", macd.bullishCrossover, 20, "MACD line crossed above the signal line."),
-            SignalScore("MACD histogram improving", macd.histogramImproving, 10, "MACD histogram is increasing."),
-            SignalScore("Price above MA20", priceAboveMa20, 10, "Current price is above the short-term average."),
-            SignalScore("MA20 above MA50", ma20AboveMa50, 10, "Short-term average is above the medium-term average."),
-            SignalScore("Price corrected into 50%-78.6% pullback zone", correction.inPullbackZone, 10, "Current price is inside the Fibonacci-style pullback zone."),
-            SignalScore("Latest candle is green", candle.latestGreen, 5, "Latest candle closed above its open."),
-            SignalScore("Hammer candle detected", candle.hammerDetected, 10, "Latest candle has a small body and long lower wick."),
-            SignalScore("Bullish engulfing detected", candle.bullishEngulfingDetected, 10, "Latest candle engulfed the previous red candle."),
-            SignalScore("RSI still below 30", rsi.value < 30.0, -10, "RSI is oversold, but weakness can continue until price confirms recovery."),
-            SignalScore("RSI overbought above 70", rsi.value > 70.0, -20, "RSI is in an overbought risk zone."),
-            SignalScore("Price below MA20 and MA50", priceBelowMa20AndMa50, -20, "Price is below both tracked moving averages."),
-            SignalScore("MACD bearish", macd.bearish, -20, "MACD line is below the signal line."),
+            SignalScore(SignalCategory.TREND, "Price above MA20", priceAboveMa20, 9, "Current price is above the short-term average."),
+            SignalScore(SignalCategory.TREND, "MA20 above MA50", ma20AboveMa50, 10, "Short-term average is above the medium-term average."),
+            SignalScore(SignalCategory.TREND, "Price below MA20 and MA50", priceBelowMa20AndMa50, -8, "Price is below both tracked moving averages."),
+            SignalScore(SignalCategory.MOMENTUM, "MACD bullish", macdBullish, 8, "MACD line is above the signal line."),
+            SignalScore(SignalCategory.MOMENTUM, "MACD bullish crossover", macd.bullishCrossover, 9, "MACD line crossed above the signal line."),
+            SignalScore(SignalCategory.MOMENTUM, "MACD histogram improving", macd.histogramImproving, 8, "MACD histogram is increasing."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "RSI recovered above 30", rsi.recoveredAbove30, 8, "RSI crossed upward above the oversold line."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "RSI moving upward", rsi.movingUpward && rsi.value >= 30.0, 4, "RSI is improving compared with the previous candle."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "Price corrected into 50%-78.6% pullback zone", correction.inPullbackZone, 3, "Current price is inside the Fibonacci-style pullback zone."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "RSI overbought above 70", rsi.value > 70.0, -6, "RSI is in an overbought risk zone."),
+            SignalScore(SignalCategory.RISK_REWARD, "Room to nearest resistance", roomToResistance, 10, "There is at least 2% room before the nearest resistance area."),
+            SignalScore(SignalCategory.RISK_REWARD, "Price not too close to support", notTooCloseToSupport, 5, "Price is not sitting directly on the nearest support area."),
+            SignalScore(SignalCategory.RISK_REWARD, "Price near resistance", resistance.nearResistance, -7, "Current price is close to a recent resistance area."),
+            SignalScore(SignalCategory.CANDLE, "Latest candle is green", candle.latestGreen, 4, "Latest candle closed above its open."),
+            SignalScore(SignalCategory.CANDLE, "Hammer candle detected", candle.hammerDetected, 3, "Latest candle has a small body and long lower wick."),
+            SignalScore(SignalCategory.CANDLE, "Bullish engulfing detected", candle.bullishEngulfingDetected, 3, "Latest candle engulfed the previous red candle."),
+            SignalScore(SignalCategory.VOLUME_LIQUIDITY, "Volume available", quote.volume != null && quote.volume > BigDecimal.ZERO, 3, "The exchange provided recent traded volume."),
+            SignalScore(SignalCategory.VOLUME_LIQUIDITY, "Bid ask spread is acceptable", spreadOk, 2, "Bid and ask are close enough for cleaner execution."),
         )
 
-        val score = scoringItems
-            .filter { it.active }
-            .sumOf { it.points }
-            .coerceIn(0, 100)
-        val color = when (score) {
-            in 70..100 -> SignalColor.GREEN
-            in 40..69 -> SignalColor.YELLOW
-            else -> SignalColor.RED
+        return buildSignal(
+            direction = TradeDirection.LONG,
+            scoringItems = scoringItems,
+            keyConfirmation = (priceAboveMa20 && ma20AboveMa50 && macdBullish) ||
+                (macd.bullishCrossover && rsi.movingUpward),
+        )
+    }
+
+    private fun buildSignal(
+        direction: TradeDirection,
+        scoringItems: List<SignalScore>,
+        keyConfirmation: Boolean,
+    ): TradingSignal {
+        val categoryScores = SignalCategory.entries.map { category ->
+            val score = scoringItems
+                .filter { it.category == category && it.active }
+                .sumOf { it.points }
+                .coerceIn(0, categoryWeight(category))
+
+            SignalCategoryScore(
+                category = category,
+                score = score,
+                maxScore = categoryWeight(category),
+            )
         }
-        val title = when (color) {
-            SignalColor.GREEN -> "Favorable setup"
-            SignalColor.YELLOW -> "Waiting for confirmation"
-            SignalColor.RED -> "Risky / not confirmed"
+        val score = categoryScores.sumOf { it.score }.coerceIn(0, 100)
+        val riskLevel = riskLevel(score, keyConfirmation)
+        val color = when (riskLevel) {
+            TradeRiskLevel.STRONG_SETUP,
+            TradeRiskLevel.CONFIRMED_SETUP -> SignalColor.GREEN
+            TradeRiskLevel.RISKY_SETUP,
+            TradeRiskLevel.WATCH -> SignalColor.YELLOW
+            TradeRiskLevel.NO_TRADE -> SignalColor.RED
         }
-        val positiveReasons = scoringItems.filter { it.active && it.points > 0 }.take(3).joinToString { it.label }
-        val negativeReasons = scoringItems.filter { it.active && it.points < 0 }.take(2).joinToString { it.label }
-        val explanation = when {
-            color == SignalColor.GREEN -> "Several confirmation signals are aligned: $positiveReasons. This is a watchlist-quality setup, not a guaranteed buy."
-            color == SignalColor.YELLOW -> "Some conditions are constructive, but confirmation is incomplete: ${positiveReasons.ifBlank { "watching momentum and trend" }}."
-            else -> "Risk conditions are active: ${negativeReasons.ifBlank { "confirmation signals are weak" }}."
+        val activePositive = scoringItems
+            .filter { it.active && it.points > 0 }
+            .sortedByDescending { it.points }
+            .take(4)
+        val activeRisk = scoringItems
+            .filter { it.active && it.points < 0 }
+            .sortedBy { it.points }
+            .take(2)
+        val title = title(direction, riskLevel)
+        val explanation = signalExplanation(direction, activePositive, activeRisk, riskLevel, keyConfirmation)
+        val riskWarning = when (riskLevel) {
+            TradeRiskLevel.NO_TRADE -> "Conditions are weak or incomplete. Informational only, not financial advice."
+            TradeRiskLevel.WATCH -> "Some signals are aligned, but this is still watchlist quality. Informational only, not financial advice."
+            TradeRiskLevel.RISKY_SETUP -> "Tradable only with higher risk because confirmation is not broad. Informational only, not financial advice."
+            TradeRiskLevel.CONFIRMED_SETUP -> "Multiple weighted confirmations are aligned. Informational only, not financial advice."
+            TradeRiskLevel.STRONG_SETUP -> "Strong weighted alignment, but risk control is still required. Informational only, not financial advice."
         }
 
         return TradingSignal(
             score = score,
             color = color,
             title = title,
+            riskLevel = riskLevel,
+            keyConfirmation = keyConfirmation,
             explanation = explanation,
-            riskWarning = if (color == SignalColor.GREEN) null else "Conditions are weak or incomplete. Informational only, not financial advice.",
+            riskWarning = riskWarning,
             checklist = scoringItems.map {
                 SignalChecklistItem(
+                    category = it.category,
                     label = it.label,
                     passed = it.active,
+                    weight = abs(it.points),
+                    contribution = if (it.active) it.points else 0,
                     explanation = it.explanation,
                 )
             },
+            categoryScores = categoryScores,
         )
     }
 
-    private fun shortSignal(price: Double, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
+    private fun shortSignal(quote: PriceQuote, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
+        val price = quote.price.toDouble()
         val rsi = rsi(closes)
         val macd = macd(closes)
         val ma20 = movingAverage(20, BigDecimal.valueOf(price), closes)
@@ -321,62 +453,181 @@ class TechnicalIndicatorService {
         val priceAboveMa20AndMa50 = price > ma20.value && price > ma50.value
         val latestRed = !candle.latestGreen
         val roomToSupport = support.downsidePercent?.let { it >= 3.0 } ?: false
+        val spreadOk = quote.bid != null && quote.ask != null &&
+            ((quote.ask.toDouble() - quote.bid.toDouble()) / price) * 100.0 <= 0.35
 
         val scoringItems = listOf(
-            SignalScore("RSI rejected below 70", rsi.rejectedBelow70, 20, "RSI fell back below the overbought line."),
-            SignalScore("RSI moving downward", rsi.movingDownward, 10, "RSI is weakening compared with the previous candle."),
-            SignalScore("MACD bearish crossover", macd.bearishCrossover, 20, "MACD line crossed below the signal line."),
-            SignalScore("MACD histogram weakening", macd.histogramWeakening, 10, "MACD histogram is decreasing."),
-            SignalScore("Price below MA20", priceBelowMa20, 10, "Current price is below the short-term average."),
-            SignalScore("MA20 below MA50", ma20BelowMa50, 10, "Short-term average is below the medium-term average."),
-            SignalScore("Price near resistance", resistance.nearResistance, 10, "Current price is close to a recent resistance area."),
-            SignalScore("Room to nearest support", roomToSupport, 10, "There is at least 3% room before the nearest support area."),
-            SignalScore("Latest candle is red", latestRed, 5, "Latest candle closed below its open."),
-            SignalScore("RSI oversold below 30", rsi.value < 30.0, -20, "RSI is already oversold, so downside entries can be late."),
-            SignalScore("Price already near support", support.nearSupport, -15, "Current price is already close to support, so downside reward may be limited."),
-            SignalScore("Price above MA20 and MA50", priceAboveMa20AndMa50, -20, "Price is above both tracked moving averages."),
-            SignalScore("MACD bullish", !macd.bearish, -20, "MACD line is above the signal line."),
+            SignalScore(SignalCategory.TREND, "Price below MA20", priceBelowMa20, 9, "Current price is below the short-term average."),
+            SignalScore(SignalCategory.TREND, "MA20 below MA50", ma20BelowMa50, 10, "Short-term average is below the medium-term average."),
+            SignalScore(SignalCategory.TREND, "Price above MA20 and MA50", priceAboveMa20AndMa50, -8, "Price is above both tracked moving averages."),
+            SignalScore(SignalCategory.MOMENTUM, "MACD bearish", macd.bearish, 8, "MACD line is below the signal line."),
+            SignalScore(SignalCategory.MOMENTUM, "MACD bearish crossover", macd.bearishCrossover, 9, "MACD line crossed below the signal line."),
+            SignalScore(SignalCategory.MOMENTUM, "MACD histogram weakening", macd.histogramWeakening, 8, "MACD histogram is decreasing."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "RSI rejected below 70", rsi.rejectedBelow70, 8, "RSI fell back below the overbought line."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "RSI moving downward", rsi.movingDownward, 4, "RSI is weakening compared with the previous candle."),
+            SignalScore(SignalCategory.MEAN_REVERSION, "RSI oversold below 30", rsi.value < 30.0, -6, "RSI is already oversold, so downside entries can be late."),
+            SignalScore(SignalCategory.RISK_REWARD, "Room to nearest support", roomToSupport, 10, "There is at least 3% room before the nearest support area."),
+            SignalScore(SignalCategory.RISK_REWARD, "Price near resistance", resistance.nearResistance, 5, "Current price is close to a recent resistance area."),
+            SignalScore(SignalCategory.RISK_REWARD, "Price already near support", support.nearSupport, -7, "Current price is already close to support, so downside reward may be limited."),
+            SignalScore(SignalCategory.CANDLE, "Latest candle is red", latestRed, 5, "Latest candle closed below its open."),
+            SignalScore(SignalCategory.VOLUME_LIQUIDITY, "Volume available", quote.volume != null && quote.volume > BigDecimal.ZERO, 3, "The exchange provided recent traded volume."),
+            SignalScore(SignalCategory.VOLUME_LIQUIDITY, "Bid ask spread is acceptable", spreadOk, 2, "Bid and ask are close enough for cleaner execution."),
         )
 
-        val score = scoringItems
-            .filter { it.active }
-            .sumOf { it.points }
-            .coerceIn(0, 100)
-        val color = when (score) {
-            in 70..100 -> SignalColor.GREEN
-            in 40..69 -> SignalColor.YELLOW
-            else -> SignalColor.RED
-        }
-        val title = when (color) {
-            SignalColor.GREEN -> "Short setup aligned"
-            SignalColor.YELLOW -> "Short waiting for confirmation"
-            SignalColor.RED -> "Short risky / not confirmed"
-        }
-        val positiveReasons = scoringItems.filter { it.active && it.points > 0 }.take(3).joinToString { it.label }
-        val negativeReasons = scoringItems.filter { it.active && it.points < 0 }.take(2).joinToString { it.label }
-        val explanation = when {
-            color == SignalColor.GREEN -> "Several sell-side confirmation signals are aligned: $positiveReasons. This is a watchlist-quality short setup, not a guaranteed sell."
-            color == SignalColor.YELLOW -> "Some sell-side conditions are constructive, but confirmation is incomplete: ${positiveReasons.ifBlank { "watching downside momentum and trend" }}."
-            else -> "Short-side risk conditions are active: ${negativeReasons.ifBlank { "sell-side confirmation signals are weak" }}."
-        }
-
-        return TradingSignal(
-            score = score,
-            color = color,
-            title = title,
-            explanation = explanation,
-            riskWarning = if (color == SignalColor.GREEN) null else "Short conditions are weak or incomplete. Informational only, not financial advice.",
-            checklist = scoringItems.map {
-                SignalChecklistItem(
-                    label = it.label,
-                    passed = it.active,
-                    explanation = it.explanation,
-                )
-            },
+        return buildSignal(
+            direction = TradeDirection.SHORT,
+            scoringItems = scoringItems,
+            keyConfirmation = (priceBelowMa20 && ma20BelowMa50 && macd.bearish) ||
+                (macd.bearishCrossover && rsi.movingDownward),
         )
     }
 
+    private fun decisionExplanation(
+        direction: TradeDirection,
+        selectedSignal: TradingSignal,
+        otherSignal: TradingSignal,
+    ): String {
+        val selectedSide = if (direction == TradeDirection.LONG) "buy/long" else "sell/short"
+        val otherSide = if (direction == TradeDirection.LONG) "sell/short" else "buy/long"
+        val strongest = selectedSignal.checklist
+            .filter { it.passed && it.contribution > 0 }
+            .sortedByDescending { it.contribution }
+            .take(3)
+            .joinToString(", ") { it.label }
+            .ifBlank { "no major confirmations" }
+        val riskNotes = selectedSignal.checklist
+            .filter { it.passed && it.contribution < 0 }
+            .take(2)
+            .joinToString(", ") { it.label }
+
+        return buildString {
+            append("The $selectedSide side is stronger because these weighted signals are aligned: $strongest.")
+            append(" The $otherSide side is not strong enough on its own (${otherSignal.score}%).")
+            if (riskNotes.isNotBlank()) {
+                append(" Active risk notes: $riskNotes.")
+            }
+            append(" This is informational only, not financial advice.")
+        }
+    }
+
+    private fun tradePlan(direction: TradeDirection, price: Double, candles: List<MarketCandle>): TradePlan {
+        val correction = correction(price, candles)
+        val support = support(price, candles)
+        val resistance = resistance(price, candles)
+        val recentRange = max(correction.swingHigh - correction.swingLow, price * 0.01)
+        val stopLoss = when (direction) {
+            TradeDirection.LONG -> {
+                val baseSupport = support.nearestSupport ?: correction.swingLow
+                min(baseSupport * 0.9975, price - recentRange * 0.12).takeIf { it < price } ?: price * 0.985
+            }
+            TradeDirection.SHORT -> {
+                val baseResistance = resistance.nearestResistance ?: correction.swingHigh
+                max(baseResistance * 1.0025, price + recentRange * 0.12).takeIf { it > price } ?: price * 1.015
+            }
+            TradeDirection.NONE -> price
+        }
+        val risk = max(abs(price - stopLoss), price * 0.005)
+        val candidates = when (direction) {
+            TradeDirection.LONG -> listOfNotNull(
+                price + risk * 1.5,
+                resistance.nearestResistance?.takeIf { it > price && abs(it - price) / risk >= 1.2 },
+                correction.swingHigh.takeIf { it > price && abs(it - price) / risk >= 1.2 },
+                price + risk * 2.0,
+                price + risk * 3.0,
+            ).filter { it > price }.sorted()
+            TradeDirection.SHORT -> listOfNotNull(
+                price - risk * 1.5,
+                support.nearestSupport?.takeIf { it < price && abs(it - price) / risk >= 1.2 },
+                correction.swingLow.takeIf { it < price && abs(it - price) / risk >= 1.2 },
+                price - risk * 2.0,
+                price - risk * 3.0,
+            ).filter { it < price }.sortedDescending()
+            TradeDirection.NONE -> emptyList()
+        }
+        val targets = candidates
+            .distinctBy { roundPrice(it) }
+            .take(4)
+            .mapIndexed { index, target ->
+                TradeTarget(
+                    label = "Target ${index + 1}",
+                    price = roundPrice(target),
+                    rewardRisk = roundRatio(abs(target - price) / risk),
+                )
+            }
+
+        return TradePlan(
+            direction = direction,
+            entryReference = roundPrice(price),
+            stopLoss = roundPrice(stopLoss),
+            targets = targets,
+            explanation = "Stop and targets use nearby support/resistance, swing range, and simple reward/risk levels. Informational only, not financial advice.",
+        )
+    }
+
+    private fun riskLevel(score: Int, keyConfirmation: Boolean): TradeRiskLevel =
+        when {
+            score < 35 -> TradeRiskLevel.NO_TRADE
+            score < 55 || !keyConfirmation -> TradeRiskLevel.WATCH
+            score < 70 -> TradeRiskLevel.RISKY_SETUP
+            score < 85 -> TradeRiskLevel.CONFIRMED_SETUP
+            else -> TradeRiskLevel.STRONG_SETUP
+        }
+
+    private fun title(direction: TradeDirection, riskLevel: TradeRiskLevel): String =
+        when (direction) {
+            TradeDirection.LONG -> when (riskLevel) {
+                TradeRiskLevel.NO_TRADE -> "Long no trade"
+                TradeRiskLevel.WATCH -> "Watch buy"
+                TradeRiskLevel.RISKY_SETUP -> "Risky buy setup"
+                TradeRiskLevel.CONFIRMED_SETUP -> "Confirmed buy setup"
+                TradeRiskLevel.STRONG_SETUP -> "Strong buy setup"
+            }
+            TradeDirection.SHORT -> when (riskLevel) {
+                TradeRiskLevel.NO_TRADE -> "Short no trade"
+                TradeRiskLevel.WATCH -> "Watch sell"
+                TradeRiskLevel.RISKY_SETUP -> "Risky sell setup"
+                TradeRiskLevel.CONFIRMED_SETUP -> "Confirmed sell setup"
+                TradeRiskLevel.STRONG_SETUP -> "Strong sell setup"
+            }
+            TradeDirection.NONE -> "Wait"
+        }
+
+    private fun signalExplanation(
+        direction: TradeDirection,
+        confirmations: List<SignalScore>,
+        risks: List<SignalScore>,
+        riskLevel: TradeRiskLevel,
+        keyConfirmation: Boolean,
+    ): String {
+        val side = if (direction == TradeDirection.LONG) "buy/long" else "sell/short"
+        val confirmationText = confirmations.joinToString(", ") { it.label }.ifBlank { "no strong confirmations yet" }
+        val keyText = if (keyConfirmation) {
+            "Key confirmation is present."
+        } else {
+            "Key trend or momentum confirmation is still missing."
+        }
+        val riskText = risks.joinToString(", ") { it.label }.ifBlank { "no major penalty signal is active" }
+        return "$side score is ${riskLevel.name.lowercase().replace('_', ' ')}. Confirmations: $confirmationText. $keyText Risk notes: $riskText. Informational only, not financial advice."
+    }
+
+    private fun categoryWeight(category: SignalCategory): Int =
+        when (category) {
+            SignalCategory.TREND -> trendWeight
+            SignalCategory.MOMENTUM -> momentumWeight
+            SignalCategory.MEAN_REVERSION -> meanReversionWeight
+            SignalCategory.RISK_REWARD -> riskRewardWeight
+            SignalCategory.CANDLE -> candleWeight
+            SignalCategory.VOLUME_LIQUIDITY -> volumeLiquidityWeight
+        }.coerceAtLeast(0)
+
+    private fun roundPrice(value: Double): Double =
+        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
+
+    private fun roundRatio(value: Double): Double =
+        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
+
     private data class SignalScore(
+        val category: SignalCategory,
         val label: String,
         val active: Boolean,
         val points: Int,

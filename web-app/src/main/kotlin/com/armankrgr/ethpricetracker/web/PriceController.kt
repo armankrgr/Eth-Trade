@@ -9,6 +9,10 @@ import com.armankrgr.ethpricetracker.market.MovingAverageIndicator
 import com.armankrgr.ethpricetracker.market.PriceQuote
 import com.armankrgr.ethpricetracker.market.RsiIndicator
 import com.armankrgr.ethpricetracker.market.SignalColor
+import com.armankrgr.ethpricetracker.market.SignalCategory
+import com.armankrgr.ethpricetracker.market.TradeDirection
+import com.armankrgr.ethpricetracker.market.TradePlan
+import com.armankrgr.ethpricetracker.market.TradingDecision
 import com.armankrgr.ethpricetracker.market.UnknownMarketModuleException
 import org.springframework.context.i18n.LocaleContextHolder
 import org.slf4j.LoggerFactory
@@ -17,6 +21,7 @@ import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.server.ResponseStatusException
 import java.math.BigDecimal
@@ -25,11 +30,13 @@ import java.text.NumberFormat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 @Controller
 class PriceController(
     private val listMarketModules: ListMarketModulesUseCase,
     private val getMarketSnapshot: GetMarketSnapshotUseCase,
+    private val tradeTracker: TradeTrackerService,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val moneyFormat = NumberFormat.getCurrencyInstance(Locale.US)
@@ -67,6 +74,29 @@ class PriceController(
     @ResponseBody
     @GetMapping("/api/market/{marketRoute}-usd")
     fun marketSnapshot(@PathVariable marketRoute: String): MarketSnapshot = findSnapshot(marketRoute)
+
+    @PostMapping("/{marketRoute:[a-z][a-z0-9-]*}/trade/enter")
+    fun enterTrade(@PathVariable marketRoute: String): String {
+        val instrument = findInstrument(marketRoute)
+        val snapshot = findSnapshot(marketRoute)
+        val plan = snapshot.decision.plan ?: throw ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "No tradable setup is available for ${instrument.symbol}.",
+        )
+        if (!snapshot.decision.tradable || snapshot.decision.direction == TradeDirection.NONE) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "The current setup is not tradable.")
+        }
+
+        tradeTracker.enter(instrument.symbol, plan, snapshot.generatedAt)
+        return "redirect:/${instrument.routeSegment}"
+    }
+
+    @PostMapping("/{marketRoute:[a-z][a-z0-9-]*}/trade/close")
+    fun closeTrade(@PathVariable marketRoute: String): String {
+        val instrument = findInstrument(marketRoute)
+        tradeTracker.close(instrument.symbol)
+        return "redirect:/${instrument.routeSegment}"
+    }
 
     private fun findInstrument(routeSegment: String): MarketInstrument =
         runCatching { getMarketSnapshot.instrument(routeSegment) }
@@ -108,7 +138,18 @@ class PriceController(
     ) {
         model.addAttribute("refreshUrl", "/${instrument.routeSegment}/price")
         runCatching { snapshotProvider() }
-            .onSuccess { snapshot -> model.addAttribute("market", snapshot.toView()) }
+            .onSuccess { snapshot ->
+                model.addAttribute("market", snapshot.toView())
+                model.addAttribute("trade", tradeTracker.active(instrument.symbol)?.toView(snapshot))
+                model.addAttribute(
+                    "canEnterTrade",
+                    snapshot.decision.tradable &&
+                        snapshot.decision.plan != null &&
+                        tradeTracker.active(instrument.symbol) == null,
+                )
+                model.addAttribute("enterTradeUrl", "/${instrument.routeSegment}/trade/enter")
+                model.addAttribute("closeTradeUrl", "/${instrument.routeSegment}/trade/close")
+            }
             .onFailure { exception ->
                 logger.warn("Failed to load ${instrument.symbol} market data for the price card", exception)
                 model.addAttribute(
@@ -133,6 +174,8 @@ class PriceController(
     )
 
     private fun MarketSnapshot.toView() = MarketSnapshotView(
+        warning = warning?.let { localizeStatus(it) },
+        decision = decision.toView(signal.score, shortSignal.score),
         quote = quote.toView(),
         rsi = rsi.toView(),
         macd = macd.toView(),
@@ -219,6 +262,7 @@ class PriceController(
                 "Higher confidence means more conditions are aligned. Still confirm risk, stop loss, and market news before acting.",
                 "اعتماد بالاتر یعنی شرایط بیشتری هم‌راستا هستند. قبل از هر تصمیم، ریسک، حد ضرر و اخبار بازار را بررسی کنید.",
             ),
+            categoryScores = signal.categoryScores.map { it.toView() },
             checklist = signal.checklist.map {
                 ChecklistItemView(
                     label = localizeChecklistLabel(it.label),
@@ -247,6 +291,7 @@ class PriceController(
                 "Higher sell confidence means more downside conditions are aligned. Still confirm risk, stop loss, and market news before acting.",
                 "اعتماد فروش بالاتر یعنی شرایط نزولی بیشتری هم‌راستا هستند. قبل از هر تصمیم، ریسک، حد ضرر و اخبار بازار را بررسی کنید.",
             ),
+            categoryScores = shortSignal.categoryScores.map { it.toView() },
             checklist = shortSignal.checklist.map {
                 ChecklistItemView(
                     label = localizeChecklistLabel(it.label),
@@ -258,6 +303,104 @@ class PriceController(
             },
         ),
     )
+
+    private fun TradingDecision.toView(buyScore: Int, sellScore: Int) = DecisionView(
+        colorClass = color.toCssClass(),
+        title = localizeStatus(title),
+        explanation = localizeDecisionExplanation(explanation),
+        comparison = text(
+            "Buy $buyScore% / Sell $sellScore%",
+            "خرید $buyScore٪ / فروش $sellScore٪",
+        ),
+        tip = text(
+            "Main decision compares both sides. Buy or sell appears only when one side is strong and clearly stronger than the other. Low scores mean wait.",
+            "تصمیم اصلی هر دو سمت را مقایسه می‌کند. خرید یا فروش فقط وقتی نمایش داده می‌شود که یک سمت قوی و واضحاً از سمت دیگر بهتر باشد. امتیاز پایین یعنی صبر.",
+        ),
+        plan = plan?.toView(),
+    )
+
+    private fun TradePlan.toView() = TradePlanView(
+        direction = direction.displayName(),
+        entryReference = moneyFormat.format(entryReference),
+        stopLoss = moneyFormat.format(stopLoss),
+        targets = targets.map {
+            TradeTargetView(
+                label = it.label,
+                price = moneyFormat.format(it.price),
+                rewardRisk = "${decimalFormat.format(it.rewardRisk)}R",
+                distance = percentDistance(entryReference, it.price),
+            )
+        },
+        explanation = localizeStatus(explanation),
+    )
+
+    private fun ActiveTrade.toView(snapshot: MarketSnapshot): ActiveTradeView {
+        val current = snapshot.quote.price
+        val signedProfit = when (direction) {
+            TradeDirection.LONG -> current - entryPrice
+            TradeDirection.SHORT -> entryPrice - current
+            TradeDirection.NONE -> BigDecimal.ZERO
+        }
+        val profitPercent = if (entryPrice.compareTo(BigDecimal.ZERO) == 0) {
+            0.0
+        } else {
+            signedProfit.toDouble() / entryPrice.toDouble()
+        }
+        val stopDistance = percentDistance(current.toDouble(), stopLoss.toDouble())
+        val planDirectionStillSupported = snapshot.decision.direction == direction &&
+            snapshot.decision.riskLevel != com.armankrgr.ethpricetracker.market.TradeRiskLevel.NO_TRADE
+        val targetViews = targets.map {
+            TradeTargetView(
+                label = it.label,
+                price = moneyFormat.format(it.price),
+                rewardRisk = "${decimalFormat.format(it.rewardRisk)}R",
+                distance = percentDistance(current.toDouble(), it.price.toDouble()),
+            )
+        }
+        val nearestTarget = targetViews.minByOrNull { it.distance.percentNumber() ?: Double.MAX_VALUE }
+        val becomingRisky = stopDistance.percentNumber()?.let { it <= 1.0 } == true || !planDirectionStillSupported
+
+        return ActiveTradeView(
+            symbol = symbol,
+            direction = direction.displayName(),
+            entryPrice = moneyFormat.format(entryPrice),
+            currentPrice = moneyFormat.format(current),
+            enteredAt = timeFormat.format(enteredAt),
+            profitLoss = moneyFormat.format(signedProfit),
+            profitLossPercent = percentFormat.format(profitPercent),
+            stopLoss = moneyFormat.format(stopLoss),
+            stopDistance = stopDistance,
+            targets = targetViews,
+            nearestSupport = snapshot.support.nearestSupport?.let { moneyFormat.format(it) } ?: "-",
+            nearestResistance = snapshot.resistance.nearestResistance?.let { moneyFormat.format(it) } ?: "-",
+            holdStatus = if (planDirectionStillSupported) {
+                text(
+                    "Current price action still supports holding the tracked ${direction.displayName()} trade.",
+                    "رفتار فعلی قیمت هنوز با نگهداری این معامله ${direction.displayName()} هم‌راستا است.",
+                )
+            } else {
+                text(
+                    "The latest setup no longer strongly supports holding this tracked ${direction.displayName()} trade.",
+                    "سناریوی فعلی دیگر حمایت قوی برای نگهداری این معامله ${direction.displayName()} نشان نمی‌دهد.",
+                )
+            },
+            riskStatus = if (becomingRisky) {
+                text(
+                    "Risk is increasing. Stop distance or signal support needs attention.",
+                    "ریسک در حال بیشتر شدن است. فاصله تا حد ضرر یا ضعف سیگنال نیاز به توجه دارد.",
+                )
+            } else {
+                text(
+                    "Risk is currently within the simple tracked plan.",
+                    "ریسک فعلاً در محدوده برنامه ساده پیگیری قرار دارد.",
+                )
+            },
+            closeWarning = nearestTarget?.let {
+                text("Nearest target distance: ${it.distance}.", "فاصله تا نزدیک‌ترین هدف: ${it.distance}.")
+            } ?: text("No target is close yet.", "هنوز هیچ هدفی خیلی نزدیک نیست."),
+            planExplanation = localizeStatus(planExplanation),
+        )
+    }
 
     private fun PriceQuote.toView() = PriceQuoteView(
         symbol = symbol,
@@ -290,6 +433,60 @@ class PriceController(
     )
 
     private fun BigDecimal.asDecimal(): String = decimalFormat.format(this)
+
+    private fun percentDistance(from: Double, to: Double): String =
+        if (from == 0.0) "-" else percentFormat.format(abs(to - from) / from)
+
+    private fun String.percentNumber(): Double? =
+        removeSuffix("%").replace(",", "").toDoubleOrNull()
+
+    private fun TradeDirection.displayName(): String =
+        if (LocaleContextHolder.getLocale().language == "fa") {
+            when (this) {
+                TradeDirection.LONG -> "لانگ"
+                TradeDirection.SHORT -> "شورت"
+                TradeDirection.NONE -> "بدون جهت"
+            }
+        } else {
+            when (this) {
+                TradeDirection.LONG -> "Long"
+                TradeDirection.SHORT -> "Short"
+                TradeDirection.NONE -> "None"
+            }
+        }
+
+    private fun com.armankrgr.ethpricetracker.market.SignalCategoryScore.toView() = CategoryScoreView(
+        label = category.displayName(),
+        score = "$score/$maxScore",
+    )
+
+    private fun SignalCategory.displayName(): String =
+        if (LocaleContextHolder.getLocale().language == "fa") {
+            when (this) {
+                SignalCategory.TREND -> "روند"
+                SignalCategory.MOMENTUM -> "مومنتوم"
+                SignalCategory.MEAN_REVERSION -> "پولبک"
+                SignalCategory.RISK_REWARD -> "ریسک/بازده"
+                SignalCategory.CANDLE -> "کندل"
+                SignalCategory.VOLUME_LIQUIDITY -> "حجم"
+            }
+        } else {
+            when (this) {
+                SignalCategory.TREND -> "Trend"
+                SignalCategory.MOMENTUM -> "Momentum"
+                SignalCategory.MEAN_REVERSION -> "Pullback"
+                SignalCategory.RISK_REWARD -> "Risk/reward"
+                SignalCategory.CANDLE -> "Candle"
+                SignalCategory.VOLUME_LIQUIDITY -> "Volume"
+            }
+        }
+
+    private fun SignalColor.toCssClass(): String =
+        when (this) {
+            SignalColor.GREEN -> "signal-green"
+            SignalColor.YELLOW -> "signal-yellow"
+            SignalColor.RED -> "signal-red"
+        }
 
     private fun RsiIndicator.toView() = RsiIndicatorView(
         label = "RSI $period",
@@ -389,6 +586,41 @@ class PriceController(
                     "شرایط ضعیف یا ناقص است. فقط اطلاع‌رسانی است، توصیه مالی نیست."
                 "Short conditions are weak or incomplete. Informational only, not financial advice." ->
                     "شرایط فروش ضعیف یا ناقص است. فقط اطلاع‌رسانی است، توصیه مالی نیست."
+                "Live Kraken data is unavailable. Showing offline fallback data so the dashboard can still run; check proxy or internet before trading." ->
+                    "داده زنده Kraken در دسترس نیست. برای اینکه داشبورد همچنان کار کند، داده آفلاین نمونه نمایش داده می‌شود؛ قبل از معامله پروکسی یا اینترنت را بررسی کنید."
+                "Buy setup" -> "سناریوی خرید"
+                "Sell setup" -> "سناریوی فروش"
+                "Watch buy" -> "زیر نظر گرفتن خرید"
+                "Watch sell" -> "زیر نظر گرفتن فروش"
+                "Long no trade" -> "لانگ؛ فعلاً معامله نه"
+                "Short no trade" -> "شورت؛ فعلاً معامله نه"
+                "Risky buy setup" -> "سناریوی خرید پرریسک"
+                "Confirmed buy setup" -> "سناریوی خرید تایید شده"
+                "Strong buy setup" -> "سناریوی خرید قوی"
+                "Risky sell setup" -> "سناریوی فروش پرریسک"
+                "Confirmed sell setup" -> "سناریوی فروش تایید شده"
+                "Strong sell setup" -> "سناریوی فروش قوی"
+                "Wait" -> "صبر"
+                "Some signals are aligned, but this is still watchlist quality. Informational only, not financial advice." ->
+                    "بعضی سیگنال‌ها هم‌راستا هستند، اما هنوز فقط در حد زیر نظر گرفتن است. این متن توصیه مالی نیست."
+                "Tradable only with higher risk because confirmation is not broad. Informational only, not financial advice." ->
+                    "قابل بررسی است، اما ریسک بالاتری دارد چون تاییدها هنوز کامل و گسترده نیستند. این متن توصیه مالی نیست."
+                "Multiple weighted confirmations are aligned. Informational only, not financial advice." ->
+                    "چند تایید وزن‌دار هم‌راستا هستند. این متن فقط برای اطلاع‌رسانی است و توصیه مالی نیست."
+                "Strong weighted alignment, but risk control is still required. Informational only, not financial advice." ->
+                    "هم‌راستایی وزن‌دار قوی است، اما مدیریت ریسک همچنان لازم است. این متن توصیه مالی نیست."
+                "Stop and targets use nearby support/resistance, swing range, and simple reward/risk levels. Informational only, not financial advice." ->
+                    "حد ضرر و هدف‌ها بر اساس حمایت/مقاومت نزدیک، محدوده نوسان و نسبت ساده ریسک به بازده ساخته شده‌اند. این متن توصیه مالی نیست."
+                "Buy has strong confirmation and is clearly stronger than sell. Review risk before any trade." ->
+                    "خرید تایید قوی‌تری دارد و واضحاً از فروش بهتر است. قبل از معامله ریسک را بررسی کنید."
+                "Sell has strong confirmation and is clearly stronger than buy. Review risk before any trade." ->
+                    "فروش تایید قوی‌تری دارد و واضحاً از خرید بهتر است. قبل از معامله ریسک را بررسی کنید."
+                "Buy is stronger than sell, but confirmation is incomplete. Wait for stronger alignment." ->
+                    "خرید از فروش قوی‌تر است، اما تایید کامل نیست. برای هم‌راستایی بیشتر صبر کنید."
+                "Sell is stronger than buy, but confirmation is incomplete. Wait for stronger alignment." ->
+                    "فروش از خرید قوی‌تر است، اما تایید کامل نیست. برای هم‌راستایی بیشتر صبر کنید."
+                "No clear trade. Low sell score means weak sell pressure, not a sell signal." ->
+                    "معامله واضحی نیست. امتیاز فروش پایین یعنی فشار فروش ضعیف است، نه سیگنال فروش."
                 else -> value
             }
         }
@@ -473,6 +705,23 @@ class PriceController(
         }
 
         return localizeChecklistLabelsIn(value)
+            .replace("buy/long score is no trade.", "امتیاز خرید/لانگ فعلاً قابل معامله نیست.")
+            .replace("buy/long score is watch.", "سناریوی خرید/لانگ در حد زیر نظر گرفتن است.")
+            .replace("buy/long score is risky setup.", "سناریوی خرید/لانگ پرریسک است.")
+            .replace("buy/long score is confirmed setup.", "سناریوی خرید/لانگ تایید شده است.")
+            .replace("buy/long score is strong setup.", "سناریوی خرید/لانگ قوی است.")
+            .replace("sell/short score is no trade.", "امتیاز فروش/شورت فعلاً قابل معامله نیست.")
+            .replace("sell/short score is watch.", "سناریوی فروش/شورت در حد زیر نظر گرفتن است.")
+            .replace("sell/short score is risky setup.", "سناریوی فروش/شورت پرریسک است.")
+            .replace("sell/short score is confirmed setup.", "سناریوی فروش/شورت تایید شده است.")
+            .replace("sell/short score is strong setup.", "سناریوی فروش/شورت قوی است.")
+            .replace("Confirmations:", "تاییدها:")
+            .replace("Key confirmation is present.", "تایید اصلی وجود دارد.")
+            .replace("Key trend or momentum confirmation is still missing.", "تایید اصلی روند یا مومنتوم هنوز کامل نیست.")
+            .replace("Risk notes:", "نکات ریسک:")
+            .replace("no strong confirmations yet", "هنوز تایید قوی وجود ندارد")
+            .replace("no major penalty signal is active", "فعلاً ریسک منفی مهمی فعال نیست")
+            .replace("Informational only, not financial advice.", "این متن فقط برای اطلاع‌رسانی است و توصیه مالی نیست.")
             .replace("Several confirmation signals are aligned:", "چند سیگنال تاییدی هم‌راستا هستند:")
             .replace("This is a watchlist-quality setup, not a guaranteed buy.", "این فقط موقعیت مناسب برای زیر نظر گرفتن است، نه خرید قطعی.")
             .replace("Some conditions are constructive, but confirmation is incomplete:", "بعضی شرایط مثبت هستند، اما تایید کامل نیست:")
@@ -485,6 +734,21 @@ class PriceController(
             .replace("watching downside momentum and trend", "بررسی مومنتوم نزولی و روند")
             .replace("Short-side risk conditions are active:", "شرایط ریسک سمت فروش فعال است:")
             .replace("sell-side confirmation signals are weak", "سیگنال‌های تایید فروش ضعیف هستند")
+    }
+
+    private fun localizeDecisionExplanation(value: String): String {
+        if (LocaleContextHolder.getLocale().language != "fa") {
+            return value
+        }
+
+        return localizeChecklistLabelsIn(value)
+            .replace("The buy/long side is stronger because these weighted signals are aligned:", "سمت خرید/لانگ قوی‌تر است چون این سیگنال‌های وزن‌دار هم‌راستا هستند:")
+            .replace("The sell/short side is stronger because these weighted signals are aligned:", "سمت فروش/شورت قوی‌تر است چون این سیگنال‌های وزن‌دار هم‌راستا هستند:")
+            .replace("The sell/short side is not strong enough on its own", "سمت فروش/شورت به‌تنهایی به اندازه کافی قوی نیست")
+            .replace("The buy/long side is not strong enough on its own", "سمت خرید/لانگ به‌تنهایی به اندازه کافی قوی نیست")
+            .replace("Active risk notes:", "نکات ریسک فعال:")
+            .replace("This is informational only, not financial advice.", "این متن فقط برای اطلاع‌رسانی است و توصیه مالی نیست.")
+            .replace("No clear trade. A weak buy score does not create a sell signal, and a weak sell score does not create a buy signal.", "معامله واضحی دیده نمی‌شود. ضعیف بودن امتیاز خرید به معنی سیگنال فروش نیست و ضعیف بودن امتیاز فروش هم به معنی سیگنال خرید نیست.")
     }
 
     private fun localizeChecklistLabelsIn(value: String): String =
@@ -527,6 +791,8 @@ data class MarketInstrumentView(
 )
 
 data class MarketSnapshotView(
+    val warning: String?,
+    val decision: DecisionView,
     val quote: PriceQuoteView,
     val rsi: RsiIndicatorView,
     val macd: MacdIndicatorView,
@@ -537,6 +803,15 @@ data class MarketSnapshotView(
     val support: SupportView,
     val signal: SignalView,
     val shortSignal: SignalView,
+)
+
+data class DecisionView(
+    val colorClass: String,
+    val title: String,
+    val explanation: String,
+    val comparison: String,
+    val tip: String,
+    val plan: TradePlanView?,
 )
 
 data class PriceQuoteView(
@@ -624,7 +899,13 @@ data class SignalView(
     val riskWarning: String?,
     val tip: String,
     val scoreTip: String,
+    val categoryScores: List<CategoryScoreView>,
     val checklist: List<ChecklistItemView>,
+)
+
+data class CategoryScoreView(
+    val label: String,
+    val score: String,
 )
 
 data class ChecklistItemView(
@@ -633,4 +914,38 @@ data class ChecklistItemView(
     val mark: String,
     val explanation: String,
     val tip: String,
+)
+
+data class TradePlanView(
+    val direction: String,
+    val entryReference: String,
+    val stopLoss: String,
+    val targets: List<TradeTargetView>,
+    val explanation: String,
+)
+
+data class ActiveTradeView(
+    val symbol: String,
+    val direction: String,
+    val entryPrice: String,
+    val currentPrice: String,
+    val enteredAt: String,
+    val profitLoss: String,
+    val profitLossPercent: String,
+    val stopLoss: String,
+    val stopDistance: String,
+    val targets: List<TradeTargetView>,
+    val nearestSupport: String,
+    val nearestResistance: String,
+    val holdStatus: String,
+    val riskStatus: String,
+    val closeWarning: String,
+    val planExplanation: String,
+)
+
+data class TradeTargetView(
+    val label: String,
+    val price: String,
+    val rewardRisk: String,
+    val distance: String,
 )
