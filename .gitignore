@@ -54,6 +54,7 @@ local.properties
 *.hprof
 hs_err_pid*
 replay_pid*
+data/historical/
 
 ### OS files ###
 .DS_Store

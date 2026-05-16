@@ -8,91 +8,9 @@
     hx-trigger="every 15s"
     hx-swap="outerHTML"
 >
-    <div class="signal-setups" th:if="${market}">
-        <article class="signal-card" th:classappend="${market.signal.colorClass}">
-            <div class="signal-header">
-                <div>
-                    <p class="signal-kicker">
-                        <span th:text="#{signal.buySetup}">Buy / Long setup</span>
-                        <button class="tip-button" type="button" th:title="${market.signal.tip}" th:aria-label="#{aria.signalTip}">?</button>
-                    </p>
-                    <h2 th:text="${market.signal.title}">Waiting for confirmation</h2>
-                </div>
-                <div class="signal-score-block">
-                    <p class="signal-score-label">
-                        <span th:text="#{signal.confidence}">Confidence</span>
-                        <button class="tip-button" type="button" th:title="${market.signal.scoreTip}" th:aria-label="#{aria.confidenceTip}">?</button>
-                    </p>
-                    <p class="signal-score" th:text="${market.signal.score}">0%</p>
-                </div>
-            </div>
-            <p class="signal-copy" th:text="${market.signal.explanation}">Waiting for stronger confirmation.</p>
-            <dl class="signal-targets">
-                <div>
-                    <dt>
-                        <span th:text="#{signal.nearestResistance}">Nearest resistance</span>
-                        <button class="tip-button" type="button" th:title="${market.resistance.tip}" th:aria-label="#{aria.nearestResistanceTip}">?</button>
-                    </dt>
-                    <dd th:text="${market.resistance.nearestResistance}">No clear nearby resistance found</dd>
-                </div>
-                <div>
-                    <dt>
-                        <span th:text="#{signal.upside}">Potential upside to nearest resistance</span>
-                        <button class="tip-button" type="button" th:title="${market.resistance.upsidePercentTip}" th:aria-label="#{aria.upsideTip}">?</button>
-                    </dt>
-                    <dd th:text="${market.resistance.upsidePercent}">-</dd>
-                </div>
-            </dl>
-            <p class="risk-warning" th:if="${market.signal.riskWarning}" th:text="${market.signal.riskWarning}">
-                Informational only, not financial advice.
-            </p>
-            <p class="risk-warning" th:unless="${market.signal.riskWarning}" th:text="#{signal.defaultRisk}">
-                Informational only, not financial advice.
-            </p>
-        </article>
-
-        <article class="signal-card" th:classappend="${market.shortSignal.colorClass}">
-            <div class="signal-header">
-                <div>
-                    <p class="signal-kicker">
-                        <span th:text="#{signal.sellSetup}">Sell / Short setup</span>
-                        <button class="tip-button" type="button" th:title="${market.shortSignal.tip}" th:aria-label="#{aria.signalTip}">?</button>
-                    </p>
-                    <h2 th:text="${market.shortSignal.title}">Short waiting for confirmation</h2>
-                </div>
-                <div class="signal-score-block">
-                    <p class="signal-score-label">
-                        <span th:text="#{signal.confidence}">Confidence</span>
-                        <button class="tip-button" type="button" th:title="${market.shortSignal.scoreTip}" th:aria-label="#{aria.confidenceTip}">?</button>
-                    </p>
-                    <p class="signal-score" th:text="${market.shortSignal.score}">0%</p>
-                </div>
-            </div>
-            <p class="signal-copy" th:text="${market.shortSignal.explanation}">Waiting for stronger confirmation.</p>
-            <dl class="signal-targets">
-                <div>
-                    <dt>
-                        <span th:text="#{signal.nearestSupport}">Nearest support</span>
-                        <button class="tip-button" type="button" th:title="${market.support.tip}" th:aria-label="#{aria.nearestSupportTip}">?</button>
-                    </dt>
-                    <dd th:text="${market.support.nearestSupport}">No clear nearby support found</dd>
-                </div>
-                <div>
-                    <dt>
-                        <span th:text="#{signal.downside}">Potential downside to nearest support</span>
-                        <button class="tip-button" type="button" th:title="${market.support.downsidePercentTip}" th:aria-label="#{aria.downsideTip}">?</button>
-                    </dt>
-                    <dd th:text="${market.support.downsidePercent}">-</dd>
-                </div>
-            </dl>
-            <p class="risk-warning" th:if="${market.shortSignal.riskWarning}" th:text="${market.shortSignal.riskWarning}">
-                Informational only, not financial advice.
-            </p>
-            <p class="risk-warning" th:unless="${market.shortSignal.riskWarning}" th:text="#{signal.defaultRisk}">
-                Informational only, not financial advice.
-            </p>
-        </article>
-    </div>
+    <p class="data-warning" th:if="${market?.warning}" th:text="${market.warning}">
+        Live data is unavailable; showing offline fallback data.
+    </p>
 
     <div class="price-main" th:if="${market}">
         <div>
@@ -135,6 +53,202 @@
             <dd th:text="${market.quote.tradeId ?: '-'}">-</dd>
         </div>
     </dl>
+
+    <article class="decision-card" th:if="${market}" th:classappend="${market.decision.colorClass}">
+        <div>
+            <p class="signal-kicker">
+                <span th:text="#{decision.kicker}">Main decision</span>
+                <button class="tip-button" type="button" th:title="${market.decision.tip}" th:aria-label="#{aria.decisionTip}">?</button>
+            </p>
+            <div class="decision-line">
+                <h2 th:text="${market.decision.title}">Wait</h2>
+                <p class="decision-comparison" th:text="${market.decision.comparison}">Buy 0% / Sell 0%</p>
+            </div>
+            <p class="signal-copy" th:text="${market.decision.explanation}">
+                No clear trade.
+            </p>
+        </div>
+    </article>
+
+    <article class="trade-panel" th:if="${market?.decision?.plan != null or trade != null}">
+        <div class="trade-panel-header">
+            <div>
+                <p class="signal-kicker" th:text="#{trade.tracking}">Trade tracking</p>
+                <h2 th:if="${trade == null}" th:text="#{trade.suggestedPlan}">Suggested risk plan</h2>
+                <h2 th:if="${trade != null}" th:text="${trade.symbol + ' ' + trade.direction + ' trade'}">ETH/USD Long trade</h2>
+            </div>
+            <form th:if="${canEnterTrade}" th:action="${enterTradeUrl}" method="post">
+                <button class="primary-action" type="submit" th:text="#{trade.entered}">I entered this trade</button>
+            </form>
+            <form th:if="${trade != null}" th:action="${closeTradeUrl}" method="post">
+                <button class="secondary-action" type="submit" th:text="#{trade.close}">Close / reset</button>
+            </form>
+        </div>
+
+        <div th:if="${trade == null and market.decision.plan != null}">
+            <dl class="trade-stats">
+                <div>
+                    <dt th:text="#{trade.direction}">Direction</dt>
+                    <dd th:text="${market.decision.plan.direction}">Long</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.entryReference}">Entry reference</dt>
+                    <dd th:text="${market.decision.plan.entryReference}">$0.00</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.stopLoss}">Stop loss</dt>
+                    <dd th:text="${market.decision.plan.stopLoss}">$0.00</dd>
+                </div>
+            </dl>
+            <div class="target-list">
+                <div th:each="target : ${market.decision.plan.targets}">
+                    <span th:text="${target.label}">Target 1</span>
+                    <strong th:text="${target.price}">$0.00</strong>
+                    <small th:text="${target.rewardRisk + ' / ' + target.distance}">1.5R / 2%</small>
+                </div>
+            </div>
+            <p class="risk-warning" th:text="${market.decision.plan.explanation}">
+                Informational only, not financial advice.
+            </p>
+        </div>
+
+        <div th:if="${trade != null}">
+            <dl class="trade-stats">
+                <div>
+                    <dt th:text="#{trade.entry}">Entry</dt>
+                    <dd th:text="${trade.entryPrice}">$0.00</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.current}">Current</dt>
+                    <dd th:text="${trade.currentPrice}">$0.00</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.unrealized}">Unrealized P/L</dt>
+                    <dd th:text="${trade.profitLoss + ' (' + trade.profitLossPercent + ')'}">$0.00 (0%)</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.stopDistance}">Stop distance</dt>
+                    <dd th:text="${trade.stopDistance + ' to ' + trade.stopLoss}">0% to $0.00</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.nearestSupport}">Nearest support</dt>
+                    <dd th:text="${trade.nearestSupport}">$0.00</dd>
+                </div>
+                <div>
+                    <dt th:text="#{trade.nearestResistance}">Nearest resistance</dt>
+                    <dd th:text="${trade.nearestResistance}">$0.00</dd>
+                </div>
+            </dl>
+            <div class="target-list">
+                <div th:each="target : ${trade.targets}">
+                    <span th:text="${target.label}">Target 1</span>
+                    <strong th:text="${target.price}">$0.00</strong>
+                    <small th:text="${target.distance + ' away / ' + target.rewardRisk}">2% away / 1.5R</small>
+                </div>
+            </div>
+            <p class="signal-copy" th:text="${trade.holdStatus}">Current price action still supports holding.</p>
+            <p class="risk-warning" th:text="${trade.riskStatus}">Risk status.</p>
+            <p class="risk-warning" th:text="${trade.closeWarning}">Nearest target distance.</p>
+        </div>
+    </article>
+
+    <div class="signal-setups" th:if="${market}">
+        <article class="signal-card" th:classappend="${market.signal.colorClass}">
+            <div class="signal-header">
+                <div>
+                    <p class="signal-kicker">
+                        <span th:text="#{signal.buySetup}">Buy / Long setup</span>
+                        <button class="tip-button" type="button" th:title="${market.signal.tip}" th:aria-label="#{aria.signalTip}">?</button>
+                    </p>
+                    <h2 th:text="${market.signal.title}">Waiting for confirmation</h2>
+                </div>
+                <div class="signal-score-block">
+                    <p class="signal-score-label">
+                        <span th:text="#{signal.confidence}">Confidence</span>
+                        <button class="tip-button" type="button" th:title="${market.signal.scoreTip}" th:aria-label="#{aria.confidenceTip}">?</button>
+                    </p>
+                    <p class="signal-score" th:text="${market.signal.score}">0%</p>
+                </div>
+            </div>
+            <p class="signal-copy" th:text="${market.signal.explanation}">Waiting for stronger confirmation.</p>
+            <dl class="category-scores">
+                <div th:each="category : ${market.signal.categoryScores}">
+                    <dt th:text="${category.label}">Trend</dt>
+                    <dd th:text="${category.score}">0/25</dd>
+                </div>
+            </dl>
+            <dl class="signal-targets">
+                <div>
+                    <dt>
+                        <span th:text="#{signal.nearestResistance}">Nearest resistance</span>
+                        <button class="tip-button" type="button" th:title="${market.resistance.tip}" th:aria-label="#{aria.nearestResistanceTip}">?</button>
+                    </dt>
+                    <dd th:text="${market.resistance.nearestResistance}">No clear nearby resistance found</dd>
+                </div>
+                <div>
+                    <dt>
+                        <span th:text="#{signal.upside}">Potential upside to nearest resistance</span>
+                        <button class="tip-button" type="button" th:title="${market.resistance.upsidePercentTip}" th:aria-label="#{aria.upsideTip}">?</button>
+                    </dt>
+                    <dd th:text="${market.resistance.upsidePercent}">-</dd>
+                </div>
+            </dl>
+            <p class="risk-warning" th:if="${market.signal.riskWarning}" th:text="${market.signal.riskWarning}">
+                Informational only, not financial advice.
+            </p>
+            <p class="risk-warning" th:unless="${market.signal.riskWarning}" th:text="#{signal.defaultRisk}">
+                Informational only, not financial advice.
+            </p>
+        </article>
+
+        <article class="signal-card" th:classappend="${market.shortSignal.colorClass}">
+            <div class="signal-header">
+                <div>
+                    <p class="signal-kicker">
+                        <span th:text="#{signal.sellSetup}">Sell / Short setup</span>
+                        <button class="tip-button" type="button" th:title="${market.shortSignal.tip}" th:aria-label="#{aria.signalTip}">?</button>
+                    </p>
+                    <h2 th:text="${market.shortSignal.title}">Short waiting for confirmation</h2>
+                </div>
+                <div class="signal-score-block">
+                    <p class="signal-score-label">
+                        <span th:text="#{signal.confidence}">Confidence</span>
+                        <button class="tip-button" type="button" th:title="${market.shortSignal.scoreTip}" th:aria-label="#{aria.confidenceTip}">?</button>
+                    </p>
+                    <p class="signal-score" th:text="${market.shortSignal.score}">0%</p>
+                </div>
+            </div>
+            <p class="signal-copy" th:text="${market.shortSignal.explanation}">Waiting for stronger confirmation.</p>
+            <dl class="category-scores">
+                <div th:each="category : ${market.shortSignal.categoryScores}">
+                    <dt th:text="${category.label}">Trend</dt>
+                    <dd th:text="${category.score}">0/25</dd>
+                </div>
+            </dl>
+            <dl class="signal-targets">
+                <div>
+                    <dt>
+                        <span th:text="#{signal.nearestSupport}">Nearest support</span>
+                        <button class="tip-button" type="button" th:title="${market.support.tip}" th:aria-label="#{aria.nearestSupportTip}">?</button>
+                    </dt>
+                    <dd th:text="${market.support.nearestSupport}">No clear nearby support found</dd>
+                </div>
+                <div>
+                    <dt>
+                        <span th:text="#{signal.downside}">Potential downside to nearest support</span>
+                        <button class="tip-button" type="button" th:title="${market.support.downsidePercentTip}" th:aria-label="#{aria.downsideTip}">?</button>
+                    </dt>
+                    <dd th:text="${market.support.downsidePercent}">-</dd>
+                </div>
+            </dl>
+            <p class="risk-warning" th:if="${market.shortSignal.riskWarning}" th:text="${market.shortSignal.riskWarning}">
+                Informational only, not financial advice.
+            </p>
+            <p class="risk-warning" th:unless="${market.shortSignal.riskWarning}" th:text="#{signal.defaultRisk}">
+                Informational only, not financial advice.
+            </p>
+        </article>
+    </div>
 
     <div class="indicators" th:if="${market}">
         <article class="indicator-card">

@@ -7,6 +7,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestClient
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 
 @Configuration
 class MarketHttpClientConfig(
@@ -18,10 +19,10 @@ class MarketHttpClientConfig(
     @Bean
     fun restClientBuilder(): RestClient.Builder {
         val requestFactory = SimpleClientHttpRequestFactory()
-        requestFactory.setConnectTimeout(10_000)
-        requestFactory.setReadTimeout(10_000)
+        requestFactory.setConnectTimeout(4_000)
+        requestFactory.setReadTimeout(4_000)
 
-        if (proxyEnabled && proxyHost.isNotBlank() && proxyPort > 0) {
+        if (proxyEnabled && proxyHost.isNotBlank() && proxyPort > 0 && proxyIsReachable()) {
             requestFactory.setProxy(
                 Proxy(
                     proxyType.toJavaProxyType(),
@@ -32,6 +33,13 @@ class MarketHttpClientConfig(
 
         return RestClient.builder().requestFactory(requestFactory)
     }
+
+    private fun proxyIsReachable(): Boolean =
+        runCatching {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(proxyHost, proxyPort), 300)
+            }
+        }.isSuccess
 
     private fun String.toJavaProxyType(): Proxy.Type =
         when (trim().uppercase()) {
