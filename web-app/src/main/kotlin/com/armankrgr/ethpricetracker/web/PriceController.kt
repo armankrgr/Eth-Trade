@@ -10,6 +10,7 @@ import com.armankrgr.ethpricetracker.market.PriceQuote
 import com.armankrgr.ethpricetracker.market.RsiIndicator
 import com.armankrgr.ethpricetracker.market.SignalColor
 import com.armankrgr.ethpricetracker.market.UnknownMarketModuleException
+import org.springframework.context.i18n.LocaleContextHolder
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Controller
@@ -41,7 +42,7 @@ class PriceController(
 
     @GetMapping("/")
     fun index(model: Model): String {
-        model.addAttribute("markets", listMarketModules.execute())
+        model.addAttribute("markets", listMarketModules.execute().map { it.toView() })
         return "index"
     }
 
@@ -82,7 +83,12 @@ class PriceController(
                 if (exception is UnknownMarketModuleException) {
                     throw ResponseStatusException(HttpStatus.NOT_FOUND, exception.message, exception)
                 }
-                throw exception
+                logger.warn("Failed to load $routeSegment market data for the API", exception)
+                throw ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Could not load the latest $routeSegment market data. Check internet/proxy settings.",
+                    exception,
+                )
             }
 
     private fun addMarketModel(
@@ -90,7 +96,7 @@ class PriceController(
         instrument: MarketInstrument,
         snapshotProvider: () -> MarketSnapshot,
     ) {
-        model.addAttribute("instrument", instrument)
+        model.addAttribute("instrument", instrument.toView())
         model.addAttribute("refreshUrl", "/${instrument.routeSegment}/price")
         addQuoteModel(model, instrument, snapshotProvider)
     }
@@ -105,9 +111,26 @@ class PriceController(
             .onSuccess { snapshot -> model.addAttribute("market", snapshot.toView()) }
             .onFailure { exception ->
                 logger.warn("Failed to load ${instrument.symbol} market data for the price card", exception)
-                model.addAttribute("error", "Could not load the latest ${instrument.symbol} market data.")
+                model.addAttribute(
+                    "error",
+                    text(
+                        "Could not load the latest ${instrument.symbol} market data. Check internet/proxy settings and refresh.",
+                        "دریافت آخرین داده‌های ${instrument.symbol} ممکن نشد. اینترنت یا تنظیمات پراکسی را بررسی کنید و دوباره تلاش کنید.",
+                    ),
+                )
             }
     }
+
+    private fun MarketInstrument.toView() = MarketInstrumentView(
+        code = code,
+        displayName = when (code) {
+            "ETH" -> text("Ethereum", "اتریوم")
+            "BTC" -> text("Bitcoin", "بیت‌کوین")
+            else -> displayName
+        },
+        symbol = symbol,
+        routeSegment = routeSegment,
+    )
 
     private fun MarketSnapshot.toView() = MarketSnapshotView(
         quote = quote.toView(),
@@ -118,26 +141,65 @@ class PriceController(
             swingHigh = moneyFormat.format(correction.swingHigh),
             swingLow = moneyFormat.format(correction.swingLow),
             correctionPercent = percentFormat.format(correction.correctionPercent / 100.0),
-            status = correction.status,
-            tip = "Pullback shows how far price has retraced from a recent swing high. The 50%-78.6% zone can be interesting only when momentum starts confirming.",
-            swingHighTip = "Highest recent price in the analyzed candles. It is used to measure how deep the pullback is.",
-            swingLowTip = "Lowest recent price in the analyzed candles. It defines the recent range for pullback analysis.",
-            statusTip = "Inside the zone means price is in a deeper pullback area; it still needs RSI, MACD, candle, and trend confirmation.",
+            status = localizeStatus(correction.status),
+            tip = text(
+                "Pullback shows how far price has retraced from a recent swing high. The 50%-78.6% zone can be interesting only when momentum starts confirming.",
+                "پولبک نشان می‌دهد قیمت از سقف اخیر چقدر عقب‌نشینی کرده است. محدوده ۵۰٪ تا ۷۸.۶٪ فقط وقتی جذاب‌تر می‌شود که مومنتوم هم تایید بدهد.",
+            ),
+            swingHighTip = text(
+                "Highest recent price in the analyzed candles. It is used to measure how deep the pullback is.",
+                "بالاترین قیمت اخیر در کندل‌های بررسی‌شده. برای اندازه‌گیری عمق پولبک استفاده می‌شود.",
+            ),
+            swingLowTip = text(
+                "Lowest recent price in the analyzed candles. It defines the recent range for pullback analysis.",
+                "پایین‌ترین قیمت اخیر در کندل‌های بررسی‌شده. محدوده تحلیل پولبک را مشخص می‌کند.",
+            ),
+            statusTip = text(
+                "Inside the zone means price is in a deeper pullback area; it still needs RSI, MACD, candle, and trend confirmation.",
+                "داخل این محدوده یعنی قیمت در پولبک عمیق‌تری قرار دارد؛ اما هنوز به تایید RSI، MACD، کندل و روند نیاز دارد.",
+            ),
         ),
         candle = CandlePatternView(
             latestGreen = candlePattern.latestGreen,
             hammerDetected = candlePattern.hammerDetected,
             bullishEngulfingDetected = candlePattern.bullishEngulfingDetected,
-            status = candlePattern.status,
-            tip = "Candle patterns are short-term confirmation. Green, hammer, or bullish engulfing can support a buy setup, but they are weak alone.",
-            latestGreenTip = "Yes means the latest candle closed above its open. This is constructive, but not enough by itself.",
+            status = localizeStatus(candlePattern.status),
+            tip = text(
+                "Candle patterns are short-term confirmation. Green, hammer, or bullish engulfing can support a buy setup, but they are weak alone.",
+                "الگوهای کندلی تایید کوتاه‌مدت هستند. کندل سبز، چکش یا پوشای صعودی می‌تواند سناریوی خرید را تقویت کند، اما به تنهایی کافی نیست.",
+            ),
+            latestGreenTip = text(
+                "Yes means the latest candle closed above its open. This is constructive, but not enough by itself.",
+                "بله یعنی آخرین کندل بالاتر از قیمت باز شدن بسته شده است. این مثبت است، اما به تنهایی کافی نیست.",
+            ),
         ),
         resistance = ResistanceView(
-            nearestResistance = resistance.nearestResistance?.let { moneyFormat.format(it) } ?: "No clear nearby resistance found",
+            nearestResistance = resistance.nearestResistance?.let { moneyFormat.format(it) }
+                ?: text("No clear nearby resistance found", "مقاومت نزدیک و واضحی پیدا نشد"),
             upsidePercent = resistance.upsidePercent?.let { percentFormat.format(it / 100.0) } ?: "-",
-            status = resistance.status,
-            tip = "Resistance is a nearby area where sellers previously appeared. A buy setup is cleaner when there is enough room before resistance.",
-            upsidePercentTip = "Estimated distance from current price to nearest resistance. Small upside means reward may be limited.",
+            status = localizeStatus(resistance.status),
+            tip = text(
+                "Resistance is a nearby area where sellers previously appeared. A buy setup is cleaner when there is enough room before resistance.",
+                "مقاومت محدوده‌ای است که قبلا فروشنده‌ها در آن فعال شده‌اند. موقعیت خرید وقتی بهتر است که تا مقاومت فضای کافی وجود داشته باشد.",
+            ),
+            upsidePercentTip = text(
+                "Estimated distance from current price to nearest resistance. Small upside means reward may be limited.",
+                "فاصله تقریبی قیمت فعلی تا نزدیک‌ترین مقاومت. اگر این فاصله کم باشد، پاداش احتمالی محدودتر است.",
+            ),
+        ),
+        support = SupportView(
+            nearestSupport = support.nearestSupport?.let { moneyFormat.format(it) }
+                ?: text("No clear nearby support found", "حمایت نزدیک و واضحی پیدا نشد"),
+            downsidePercent = support.downsidePercent?.let { percentFormat.format(it / 100.0) } ?: "-",
+            status = localizeStatus(support.status),
+            tip = text(
+                "Support is a nearby area where buyers previously appeared. A short setup is cleaner when there is enough room before support.",
+                "حمایت محدوده‌ای است که قبلا خریدارها در آن فعال شده‌اند. سناریوی شورت وقتی بهتر است که تا حمایت فضای کافی وجود داشته باشد.",
+            ),
+            downsidePercentTip = text(
+                "Estimated distance from current price to nearest support. Small downside means short reward may be limited.",
+                "فاصله تقریبی قیمت فعلی تا نزدیک‌ترین حمایت. اگر این فاصله کم باشد، پاداش احتمالی فروش یا شورت محدودتر است.",
+            ),
         ),
         signal = SignalView(
             score = "${signal.score}%",
@@ -146,18 +208,52 @@ class PriceController(
                 SignalColor.YELLOW -> "signal-yellow"
                 SignalColor.RED -> "signal-red"
             },
-            title = signal.title,
-            explanation = signal.explanation,
-            riskWarning = signal.riskWarning,
-            tip = "The score combines RSI, MACD, moving averages, pullback, candles, and resistance. Green means aligned signals, not a guarantee.",
-            scoreTip = "Higher confidence means more conditions are aligned. Still confirm risk, stop loss, and market news before acting.",
+            title = localizeStatus(signal.title),
+            explanation = localizeSignalExplanation(signal.explanation),
+            riskWarning = signal.riskWarning?.let { localizeStatus(it) },
+            tip = text(
+                "The score combines RSI, MACD, moving averages, pullback, candles, and resistance. Green means aligned signals, not a guarantee.",
+                "امتیاز از ترکیب RSI، MACD، میانگین‌های متحرک، پولبک، کندل‌ها و مقاومت ساخته می‌شود. سبز بودن یعنی هم‌راستایی سیگنال‌ها، نه تضمین.",
+            ),
+            scoreTip = text(
+                "Higher confidence means more conditions are aligned. Still confirm risk, stop loss, and market news before acting.",
+                "اعتماد بالاتر یعنی شرایط بیشتری هم‌راستا هستند. قبل از هر تصمیم، ریسک، حد ضرر و اخبار بازار را بررسی کنید.",
+            ),
             checklist = signal.checklist.map {
                 ChecklistItemView(
-                    label = it.label,
+                    label = localizeChecklistLabel(it.label),
                     passed = it.passed,
-                    mark = if (it.passed) "OK" else "No",
-                    explanation = it.explanation,
-                    tip = it.explanation,
+                    mark = if (it.passed) text("OK", "تایید") else text("No", "خیر"),
+                    explanation = localizeChecklistExplanation(it.explanation),
+                    tip = localizeChecklistExplanation(it.explanation),
+                )
+            },
+        ),
+        shortSignal = SignalView(
+            score = "${shortSignal.score}%",
+            colorClass = when (shortSignal.color) {
+                SignalColor.GREEN -> "signal-green"
+                SignalColor.YELLOW -> "signal-yellow"
+                SignalColor.RED -> "signal-red"
+            },
+            title = localizeStatus(shortSignal.title),
+            explanation = localizeSignalExplanation(shortSignal.explanation),
+            riskWarning = shortSignal.riskWarning?.let { localizeStatus(it) },
+            tip = text(
+                "The sell/short score combines RSI, MACD, moving averages, resistance, support, and candles. Green means aligned short-side signals, not a guarantee.",
+                "امتیاز فروش/شورت از ترکیب RSI، MACD، میانگین‌های متحرک، مقاومت، حمایت و کندل‌ها ساخته می‌شود. سبز بودن یعنی سیگنال‌های سمت فروش هم‌راستا هستند، نه تضمین.",
+            ),
+            scoreTip = text(
+                "Higher sell confidence means more downside conditions are aligned. Still confirm risk, stop loss, and market news before acting.",
+                "اعتماد فروش بالاتر یعنی شرایط نزولی بیشتری هم‌راستا هستند. قبل از هر تصمیم، ریسک، حد ضرر و اخبار بازار را بررسی کنید.",
+            ),
+            checklist = shortSignal.checklist.map {
+                ChecklistItemView(
+                    label = localizeChecklistLabel(it.label),
+                    passed = it.passed,
+                    mark = if (it.passed) text("OK", "تایید") else text("No", "خیر"),
+                    explanation = localizeChecklistExplanation(it.explanation),
+                    tip = localizeChecklistExplanation(it.explanation),
                 )
             },
         ),
@@ -171,11 +267,26 @@ class PriceController(
         volume = volume?.asDecimal(),
         tradeId = tradeId?.toString(),
         quotedAt = timeFormat.format(quotedAt),
-        priceTip = "Latest traded price from Kraken. A possible buy setup needs this price to agree with trend and momentum signals.",
-        bidTip = "Highest price buyers are currently offering. A wide gap to ask can mean weaker liquidity.",
-        askTip = "Lowest price sellers are currently asking. Buy orders near ask usually fill faster but may pay more.",
-        volumeTip = "Recent traded amount reported by Kraken. Higher volume gives more confidence that a move has participation.",
-        tradeIdTip = "Exchange trade identifier when available. Kraken ticker data does not provide it here, so this is usually empty.",
+        priceTip = text(
+            "Latest traded price from Kraken. A possible buy setup needs this price to agree with trend and momentum signals.",
+            "آخرین قیمت معامله‌شده در Kraken. برای یک سناریوی خرید بهتر، قیمت باید با روند و مومنتوم هم‌راستا باشد.",
+        ),
+        bidTip = text(
+            "Highest price buyers are currently offering. A wide gap to ask can mean weaker liquidity.",
+            "بالاترین قیمتی که خریداران پیشنهاد داده‌اند. فاصله زیاد تا قیمت فروش می‌تواند نشانه نقدشوندگی ضعیف‌تر باشد.",
+        ),
+        askTip = text(
+            "Lowest price sellers are currently asking. Buy orders near ask usually fill faster but may pay more.",
+            "پایین‌ترین قیمتی که فروشندگان پیشنهاد کرده‌اند. خرید نزدیک این قیمت سریع‌تر انجام می‌شود اما ممکن است گران‌تر باشد.",
+        ),
+        volumeTip = text(
+            "Recent traded amount reported by Kraken. Higher volume gives more confidence that a move has participation.",
+            "حجم معاملات اخیر گزارش‌شده توسط Kraken. حجم بالاتر یعنی حرکت بازار مشارکت بیشتری داشته است.",
+        ),
+        tradeIdTip = text(
+            "Exchange trade identifier when available. Kraken ticker data does not provide it here, so this is usually empty.",
+            "شناسه معامله در صرافی در صورت وجود. داده ticker کراکن این مقدار را اینجا ارائه نمی‌کند، پس معمولا خالی است.",
+        ),
     )
 
     private fun BigDecimal.asDecimal(): String = decimalFormat.format(this)
@@ -183,8 +294,11 @@ class PriceController(
     private fun RsiIndicator.toView() = RsiIndicatorView(
         label = "RSI $period",
         value = indicatorFormat.format(value),
-        status = status,
-        tip = "RSI below 30 means oversold, not an automatic sell. A better bullish scenario is RSI recovering back above 30 and moving upward. Above 70 is overbought risk.",
+        status = localizeStatus(status),
+        tip = text(
+            "RSI below 30 means oversold, not an automatic sell. A better bullish scenario is RSI recovering back above 30 and moving upward. Above 70 is overbought risk.",
+            "RSI زیر ۳۰ یعنی اشباع فروش، نه فروش خودکار. سناریوی بهتر برای خرید وقتی است که RSI دوباره بالای ۳۰ برگردد و رو به بالا حرکت کند. بالای ۷۰ ریسک اشباع خرید است.",
+        ),
     )
 
     private fun MacdIndicator.toView() = MacdIndicatorView(
@@ -192,18 +306,33 @@ class PriceController(
         macdLine = signedIndicatorFormat.format(macdLine),
         signalLine = signedIndicatorFormat.format(signalLine),
         histogram = signedIndicatorFormat.format(histogram),
-        status = status,
-        tip = "MACD compares fast and slow momentum. A bullish scenario is the MACD line crossing above the signal line while the histogram improves.",
-        macdLineTip = "The momentum line. Above the signal line is constructive; below it is bearish.",
-        signalLineTip = "Smoothed MACD line used as confirmation. Crossovers are more useful with trend and volume support.",
-        histogramTip = "Distance between MACD and signal. Rising histogram means momentum is improving; falling histogram means momentum is weakening.",
+        status = localizeStatus(status),
+        tip = text(
+            "MACD compares fast and slow momentum. A bullish scenario is the MACD line crossing above the signal line while the histogram improves.",
+            "MACD مومنتوم سریع و کند را مقایسه می‌کند. سناریوی مثبت وقتی است که خط MACD بالای خط سیگنال برود و هیستوگرام بهتر شود.",
+        ),
+        macdLineTip = text(
+            "The momentum line. Above the signal line is constructive; below it is bearish.",
+            "خط مومنتوم. بالاتر از خط سیگنال مثبت‌تر است و پایین‌تر از آن حالت نزولی‌تری دارد.",
+        ),
+        signalLineTip = text(
+            "Smoothed MACD line used as confirmation. Crossovers are more useful with trend and volume support.",
+            "خط صاف‌شده MACD برای تایید. کراس‌ها وقتی مفیدترند که روند و حجم هم حمایت کنند.",
+        ),
+        histogramTip = text(
+            "Distance between MACD and signal. Rising histogram means momentum is improving; falling histogram means momentum is weakening.",
+            "فاصله بین MACD و خط سیگنال. هیستوگرام رو به رشد یعنی مومنتوم بهتر می‌شود؛ افت آن یعنی مومنتوم ضعیف‌تر می‌شود.",
+        ),
     )
 
     private fun MovingAverageIndicator.toView() = MovingAverageIndicatorView(
         label = "MA $period",
         value = moneyFormat.format(value),
-        status = status,
-        tip = "Moving averages show trend. Price above MA20 and MA20 above MA50 is a stronger bullish scenario; price below both is weaker.",
+        status = localizeStatus(status),
+        tip = text(
+            "Moving averages show trend. Price above MA20 and MA20 above MA50 is a stronger bullish scenario; price below both is weaker.",
+            "میانگین‌های متحرک جهت روند را نشان می‌دهند. قیمت بالای MA20 و MA20 بالای MA50 سناریوی مثبت‌تری است؛ قیمت زیر هر دو ضعیف‌تر است.",
+        ),
     )
 
     private val indicatorFormat = NumberFormat.getNumberInstance(Locale.US).apply {
@@ -221,7 +350,181 @@ class PriceController(
         maximumFractionDigits = 2
         positivePrefix = "+"
     }
+
+    private fun text(english: String, persian: String): String =
+        if (LocaleContextHolder.getLocale().language == "fa") persian else english
+
+    private fun localizeStatus(value: String): String =
+        if (LocaleContextHolder.getLocale().language != "fa") {
+            value
+        } else {
+            when (value) {
+                "Possible recovery from oversold" -> "احتمال برگشت از اشباع فروش"
+                "Oversold" -> "اشباع فروش"
+                "Overbought" -> "اشباع خرید"
+                "Stronger momentum" -> "مومنتوم قوی‌تر"
+                "Weak recovery" -> "برگشت ضعیف"
+                "Neutral" -> "خنثی"
+                "Bullish momentum" -> "مومنتوم صعودی"
+                "Bearish momentum" -> "مومنتوم نزولی"
+                "Above trend" -> "بالاتر از روند"
+                "Below trend" -> "پایین‌تر از روند"
+                "Price corrected into 50%-78.6% pullback zone" -> "قیمت وارد محدوده پولبک ۵۰٪ تا ۷۸.۶٪ شده است"
+                "Outside pullback zone" -> "خارج از محدوده پولبک"
+                "Bullish engulfing detected" -> "الگوی پوشای صعودی دیده شد"
+                "Hammer candle detected" -> "کندل چکش دیده شد"
+                "Latest candle is green" -> "آخرین کندل سبز است"
+                "Latest candle is not bullish" -> "آخرین کندل صعودی نیست"
+                "No clear nearby resistance found" -> "مقاومت نزدیک و واضحی پیدا نشد"
+                "Potential upside to nearest resistance" -> "فاصله احتمالی تا نزدیک‌ترین مقاومت"
+                "No clear nearby support found" -> "حمایت نزدیک و واضحی پیدا نشد"
+                "Potential downside to nearest support" -> "فاصله احتمالی تا نزدیک‌ترین حمایت"
+                "Favorable setup" -> "چیدمان مطلوب"
+                "Waiting for confirmation" -> "در انتظار تایید"
+                "Risky / not confirmed" -> "پرریسک / تایید نشده"
+                "Short setup aligned" -> "سناریوی فروش هم‌راستا است"
+                "Short waiting for confirmation" -> "فروش در انتظار تایید"
+                "Short risky / not confirmed" -> "فروش پرریسک / تایید نشده"
+                "Conditions are weak or incomplete. Informational only, not financial advice." ->
+                    "شرایط ضعیف یا ناقص است. فقط اطلاع‌رسانی است، توصیه مالی نیست."
+                "Short conditions are weak or incomplete. Informational only, not financial advice." ->
+                    "شرایط فروش ضعیف یا ناقص است. فقط اطلاع‌رسانی است، توصیه مالی نیست."
+                else -> value
+            }
+        }
+
+    private fun localizeChecklistLabel(value: String): String =
+        if (LocaleContextHolder.getLocale().language != "fa") {
+            value
+        } else {
+            when (value) {
+                "RSI recovered above 30" -> "RSI بالای ۳۰ برگشته است"
+                "RSI moving upward" -> "RSI رو به بالا حرکت می‌کند"
+                "MACD bullish crossover" -> "کراس صعودی MACD"
+                "MACD histogram improving" -> "هیستوگرام MACD بهتر می‌شود"
+                "Price above MA20" -> "قیمت بالای MA20 است"
+                "MA20 above MA50" -> "MA20 بالای MA50 است"
+                "Price corrected into 50%-78.6% pullback zone" -> "قیمت در محدوده پولبک ۵۰٪ تا ۷۸.۶٪ است"
+                "Latest candle is green" -> "آخرین کندل سبز است"
+                "Hammer candle detected" -> "کندل چکش دیده شد"
+                "Bullish engulfing detected" -> "پوشای صعودی دیده شد"
+                "RSI still below 30" -> "RSI هنوز زیر ۳۰ است"
+                "RSI overbought above 70" -> "RSI بالای ۷۰ و در اشباع خرید است"
+                "Price below MA20 and MA50" -> "قیمت زیر MA20 و MA50 است"
+                "MACD bearish" -> "MACD نزولی است"
+                "RSI rejected below 70" -> "RSI از بالای ۷۰ برگشته است"
+                "RSI moving downward" -> "RSI رو به پایین حرکت می‌کند"
+                "MACD bearish crossover" -> "کراس نزولی MACD"
+                "MACD histogram weakening" -> "هیستوگرام MACD ضعیف‌تر می‌شود"
+                "Price below MA20" -> "قیمت زیر MA20 است"
+                "MA20 below MA50" -> "MA20 زیر MA50 است"
+                "Price near resistance" -> "قیمت نزدیک مقاومت است"
+                "Room to nearest support" -> "تا حمایت بعدی فضای حرکت وجود دارد"
+                "Latest candle is red" -> "آخرین کندل قرمز است"
+                "RSI oversold below 30" -> "RSI زیر ۳۰ و در اشباع فروش است"
+                "Price already near support" -> "قیمت همین حالا نزدیک حمایت است"
+                "Price above MA20 and MA50" -> "قیمت بالای MA20 و MA50 است"
+                "MACD bullish" -> "MACD صعودی است"
+                else -> value
+            }
+        }
+
+    private fun localizeChecklistExplanation(value: String): String =
+        if (LocaleContextHolder.getLocale().language != "fa") {
+            value
+        } else {
+            when (value) {
+                "RSI crossed upward above the oversold line." -> "RSI از محدوده اشباع فروش رو به بالا عبور کرده است."
+                "RSI is improving compared with the previous candle." -> "RSI نسبت به کندل قبلی بهتر شده است."
+                "MACD line crossed above the signal line." -> "خط MACD بالای خط سیگنال رفته است."
+                "MACD histogram is increasing." -> "هیستوگرام MACD در حال افزایش است."
+                "Current price is above the short-term average." -> "قیمت فعلی بالاتر از میانگین کوتاه‌مدت است."
+                "Short-term average is above the medium-term average." -> "میانگین کوتاه‌مدت بالاتر از میانگین میان‌مدت است."
+                "Current price is inside the Fibonacci-style pullback zone." -> "قیمت فعلی داخل محدوده پولبک شبیه فیبوناچی است."
+                "Latest candle closed above its open." -> "آخرین کندل بالاتر از قیمت باز شدن بسته شده است."
+                "Latest candle has a small body and long lower wick." -> "آخرین کندل بدنه کوچک و سایه پایینی بلند دارد."
+                "Latest candle engulfed the previous red candle." -> "آخرین کندل، کندل قرمز قبلی را پوشش داده است."
+                "RSI is oversold, but weakness can continue until price confirms recovery." ->
+                    "RSI در اشباع فروش است، اما تا وقتی قیمت برگشت را تایید نکند ضعف می‌تواند ادامه داشته باشد."
+                "RSI is in an overbought risk zone." -> "RSI در محدوده ریسک اشباع خرید است."
+                "Price is below both tracked moving averages." -> "قیمت زیر هر دو میانگین متحرک دنبال‌شده است."
+                "MACD line is below the signal line." -> "خط MACD پایین‌تر از خط سیگنال است."
+                "RSI fell back below the overbought line." -> "RSI از محدوده اشباع خرید به پایین برگشته است."
+                "RSI is weakening compared with the previous candle." -> "RSI نسبت به کندل قبلی ضعیف‌تر شده است."
+                "MACD line crossed below the signal line." -> "خط MACD زیر خط سیگنال رفته است."
+                "MACD histogram is decreasing." -> "هیستوگرام MACD در حال کاهش است."
+                "Current price is below the short-term average." -> "قیمت فعلی پایین‌تر از میانگین کوتاه‌مدت است."
+                "Short-term average is below the medium-term average." -> "میانگین کوتاه‌مدت پایین‌تر از میانگین میان‌مدت است."
+                "Current price is close to a recent resistance area." -> "قیمت فعلی نزدیک یک ناحیه مقاومت اخیر است."
+                "There is at least 3% room before the nearest support area." -> "تا نزدیک‌ترین حمایت حداقل ۳٪ فضای حرکت وجود دارد."
+                "Latest candle closed below its open." -> "آخرین کندل پایین‌تر از قیمت باز شدن بسته شده است."
+                "RSI is already oversold, so downside entries can be late." -> "RSI همین حالا در اشباع فروش است، پس ورود فروش می‌تواند دیر باشد."
+                "Current price is already close to support, so downside reward may be limited." ->
+                    "قیمت همین حالا نزدیک حمایت است، بنابراین پاداش فروش ممکن است محدود باشد."
+                "Price is above both tracked moving averages." -> "قیمت بالای هر دو میانگین متحرک دنبال‌شده است."
+                "MACD line is above the signal line." -> "خط MACD بالاتر از خط سیگنال است."
+                else -> value
+            }
+        }
+
+    private fun localizeSignalExplanation(value: String): String {
+        if (LocaleContextHolder.getLocale().language != "fa") {
+            return value
+        }
+
+        return localizeChecklistLabelsIn(value)
+            .replace("Several confirmation signals are aligned:", "چند سیگنال تاییدی هم‌راستا هستند:")
+            .replace("This is a watchlist-quality setup, not a guaranteed buy.", "این فقط موقعیت مناسب برای زیر نظر گرفتن است، نه خرید قطعی.")
+            .replace("Some conditions are constructive, but confirmation is incomplete:", "بعضی شرایط مثبت هستند، اما تایید کامل نیست:")
+            .replace("watching momentum and trend", "بررسی مومنتوم و روند")
+            .replace("Risk conditions are active:", "شرایط ریسک فعال است:")
+            .replace("confirmation signals are weak", "سیگنال‌های تایید ضعیف هستند")
+            .replace("Several sell-side confirmation signals are aligned:", "چند سیگنال تاییدی فروش هم‌راستا هستند:")
+            .replace("This is a watchlist-quality short setup, not a guaranteed sell.", "این فقط موقعیت مناسب برای زیر نظر گرفتن فروش/شورت است، نه فروش قطعی.")
+            .replace("Some sell-side conditions are constructive, but confirmation is incomplete:", "بعضی شرایط سمت فروش مناسب هستند، اما تایید کامل نیست:")
+            .replace("watching downside momentum and trend", "بررسی مومنتوم نزولی و روند")
+            .replace("Short-side risk conditions are active:", "شرایط ریسک سمت فروش فعال است:")
+            .replace("sell-side confirmation signals are weak", "سیگنال‌های تایید فروش ضعیف هستند")
+    }
+
+    private fun localizeChecklistLabelsIn(value: String): String =
+        listOf(
+            "Price corrected into 50%-78.6% pullback zone",
+            "RSI recovered above 30",
+            "RSI moving upward",
+            "MACD bullish crossover",
+            "MACD histogram improving",
+            "Price above MA20",
+            "MA20 above MA50",
+            "Latest candle is green",
+            "Hammer candle detected",
+            "Bullish engulfing detected",
+            "RSI still below 30",
+            "RSI overbought above 70",
+            "Price below MA20 and MA50",
+            "MACD bearish",
+            "RSI rejected below 70",
+            "RSI moving downward",
+            "MACD bearish crossover",
+            "MACD histogram weakening",
+            "Price below MA20",
+            "MA20 below MA50",
+            "Price near resistance",
+            "Room to nearest support",
+            "Latest candle is red",
+            "RSI oversold below 30",
+            "Price already near support",
+            "Price above MA20 and MA50",
+            "MACD bullish",
+        ).fold(value) { result, label -> result.replace(label, localizeChecklistLabel(label)) }
 }
+
+data class MarketInstrumentView(
+    val code: String,
+    val displayName: String,
+    val symbol: String,
+    val routeSegment: String,
+)
 
 data class MarketSnapshotView(
     val quote: PriceQuoteView,
@@ -231,7 +534,9 @@ data class MarketSnapshotView(
     val correction: CorrectionView,
     val candle: CandlePatternView,
     val resistance: ResistanceView,
+    val support: SupportView,
     val signal: SignalView,
+    val shortSignal: SignalView,
 )
 
 data class PriceQuoteView(
@@ -301,6 +606,14 @@ data class ResistanceView(
     val status: String,
     val tip: String,
     val upsidePercentTip: String,
+)
+
+data class SupportView(
+    val nearestSupport: String,
+    val downsidePercent: String,
+    val status: String,
+    val tip: String,
+    val downsidePercentTip: String,
 )
 
 data class SignalView(

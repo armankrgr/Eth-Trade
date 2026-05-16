@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:lang="${#locale.language}" th:dir="${#locale.language == 'fa' ? 'rtl' : 'ltr'}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Market Signal Dashboard</title>
+    <title th:text="#{app.title}">Market Signal Dashboard</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
 <body>
@@ -12,14 +12,18 @@
         <div class="intro">
             <div>
                 <p class="eyebrow">Kraken public market data</p>
-                <h1>Market Signal Dashboard</h1>
+                <h1 th:text="#{app.title}">Market Signal Dashboard</h1>
             </div>
-            <p class="summary">
+            <p class="summary" th:text="#{index.summary}">
                 Choose a market module to review live spot pricing, trend signals, and confirmation checks.
             </p>
+            <nav class="language-switch" th:aria-label="#{app.language.label}">
+                <a th:href="@{/(lang='en')}" th:classappend="${#locale.language == 'en' ? 'active' : ''}" th:text="#{app.language.english}">English</a>
+                <a th:href="@{/(lang='fa')}" th:classappend="${#locale.language == 'fa' ? 'active' : ''}" th:text="#{app.language.persian}">فارسی</a>
+            </nav>
         </div>
 
-        <nav class="market-selector" aria-label="Market modules">
+        <nav class="market-selector" th:aria-label="#{index.marketModules}">
             <a
                 class="market-button"
                 th:each="market : ${markets}"

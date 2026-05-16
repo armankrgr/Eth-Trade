@@ -23,7 +23,9 @@ class TechnicalIndicatorService {
             correction = correction(quote.price.toDouble(), candles),
             candlePattern = candlePattern(candles),
             resistance = resistance(quote.price.toDouble(), candles),
+            support = support(quote.price.toDouble(), candles),
             signal = signal(quote.price.toDouble(), closes, candles),
+            shortSignal = shortSignal(quote.price.toDouble(), closes, candles),
             generatedAt = quote.quotedAt,
         )
     }
@@ -34,6 +36,8 @@ class TechnicalIndicatorService {
         val previous = values.getOrNull(values.lastIndex - 1)
         val recoveredAbove30 = previous != null && previous < 30.0 && current >= 30.0
         val movingUpward = previous != null && current > previous
+        val rejectedBelow70 = previous != null && previous > 70.0 && current <= 70.0
+        val movingDownward = previous != null && current < previous
         val status = when {
             recoveredAbove30 -> "Possible recovery from oversold"
             current < 30.0 -> "Oversold"
@@ -49,6 +53,8 @@ class TechnicalIndicatorService {
             status = status,
             recoveredAbove30 = recoveredAbove30,
             movingUpward = movingUpward,
+            rejectedBelow70 = rejectedBelow70,
+            movingDownward = movingDownward,
         )
     }
 
@@ -94,7 +100,9 @@ class TechnicalIndicatorService {
         val previousSignal = signalSeries[signalSeries.lastIndex - 1]
         val previousHistogram = macdSeries[macdSeries.lastIndex - 1] - signalSeries[signalSeries.lastIndex - 1]
         val bullishCrossover = previousMacd <= previousSignal && currentMacd > currentSignal
+        val bearishCrossover = previousMacd >= previousSignal && currentMacd < currentSignal
         val histogramImproving = histogram > previousHistogram
+        val histogramWeakening = histogram < previousHistogram
 
         return MacdIndicator(
             fastPeriod = fastPeriod,
@@ -105,7 +113,9 @@ class TechnicalIndicatorService {
             histogram = histogram,
             status = if (currentMacd >= currentSignal) "Bullish momentum" else "Bearish momentum",
             bullishCrossover = bullishCrossover,
+            bearishCrossover = bearishCrossover,
             histogramImproving = histogramImproving,
+            histogramWeakening = histogramWeakening,
             bearish = currentMacd < currentSignal,
         )
     }
@@ -199,11 +209,34 @@ class TechnicalIndicatorService {
             recent.map { it.high.toDouble() }.filter { it > price }
         }).minOrNull()
         val upside = nearest?.let { ((it - price) / price) * 100.0 }
+        val nearResistance = upside != null && upside <= 3.0
 
         return ResistanceAnalysis(
             nearestResistance = nearest,
             upsidePercent = upside,
+            nearResistance = nearResistance,
             status = if (nearest == null) "No clear nearby resistance found" else "Potential upside to nearest resistance",
+        )
+    }
+
+    private fun support(price: Double, candles: List<MarketCandle>): SupportAnalysis {
+        val recent = candles.takeLast(80)
+        val localLows = recent.windowed(3)
+            .mapNotNull { window ->
+                val middle = window[1].low.toDouble()
+                if (middle < price && middle <= window[0].low.toDouble() && middle <= window[2].low.toDouble()) middle else null
+            }
+        val nearest = (localLows.ifEmpty {
+            recent.map { it.low.toDouble() }.filter { it < price }
+        }).maxOrNull()
+        val downside = nearest?.let { ((price - it) / price) * 100.0 }
+        val nearSupport = downside != null && downside <= 3.0
+
+        return SupportAnalysis(
+            nearestSupport = nearest,
+            downsidePercent = downside,
+            nearSupport = nearSupport,
+            status = if (nearest == null) "No clear nearby support found" else "Potential downside to nearest support",
         )
     }
 
@@ -264,6 +297,75 @@ class TechnicalIndicatorService {
             title = title,
             explanation = explanation,
             riskWarning = if (color == SignalColor.GREEN) null else "Conditions are weak or incomplete. Informational only, not financial advice.",
+            checklist = scoringItems.map {
+                SignalChecklistItem(
+                    label = it.label,
+                    passed = it.active,
+                    explanation = it.explanation,
+                )
+            },
+        )
+    }
+
+    private fun shortSignal(price: Double, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
+        val rsi = rsi(closes)
+        val macd = macd(closes)
+        val ma20 = movingAverage(20, BigDecimal.valueOf(price), closes)
+        val ma50 = movingAverage(50, BigDecimal.valueOf(price), closes)
+        val resistance = resistance(price, candles)
+        val support = support(price, candles)
+        val candle = candlePattern(candles)
+
+        val priceBelowMa20 = price < ma20.value
+        val ma20BelowMa50 = ma20.value < ma50.value
+        val priceAboveMa20AndMa50 = price > ma20.value && price > ma50.value
+        val latestRed = !candle.latestGreen
+        val roomToSupport = support.downsidePercent?.let { it >= 3.0 } ?: false
+
+        val scoringItems = listOf(
+            SignalScore("RSI rejected below 70", rsi.rejectedBelow70, 20, "RSI fell back below the overbought line."),
+            SignalScore("RSI moving downward", rsi.movingDownward, 10, "RSI is weakening compared with the previous candle."),
+            SignalScore("MACD bearish crossover", macd.bearishCrossover, 20, "MACD line crossed below the signal line."),
+            SignalScore("MACD histogram weakening", macd.histogramWeakening, 10, "MACD histogram is decreasing."),
+            SignalScore("Price below MA20", priceBelowMa20, 10, "Current price is below the short-term average."),
+            SignalScore("MA20 below MA50", ma20BelowMa50, 10, "Short-term average is below the medium-term average."),
+            SignalScore("Price near resistance", resistance.nearResistance, 10, "Current price is close to a recent resistance area."),
+            SignalScore("Room to nearest support", roomToSupport, 10, "There is at least 3% room before the nearest support area."),
+            SignalScore("Latest candle is red", latestRed, 5, "Latest candle closed below its open."),
+            SignalScore("RSI oversold below 30", rsi.value < 30.0, -20, "RSI is already oversold, so downside entries can be late."),
+            SignalScore("Price already near support", support.nearSupport, -15, "Current price is already close to support, so downside reward may be limited."),
+            SignalScore("Price above MA20 and MA50", priceAboveMa20AndMa50, -20, "Price is above both tracked moving averages."),
+            SignalScore("MACD bullish", !macd.bearish, -20, "MACD line is above the signal line."),
+        )
+
+        val score = scoringItems
+            .filter { it.active }
+            .sumOf { it.points }
+            .coerceIn(0, 100)
+        val color = when (score) {
+            in 70..100 -> SignalColor.GREEN
+            in 40..69 -> SignalColor.YELLOW
+            else -> SignalColor.RED
+        }
+        val title = when (color) {
+            SignalColor.GREEN -> "Short setup aligned"
+            SignalColor.YELLOW -> "Short waiting for confirmation"
+            SignalColor.RED -> "Short risky / not confirmed"
+        }
+        val positiveReasons = scoringItems.filter { it.active && it.points > 0 }.take(3).joinToString { it.label }
+        val negativeReasons = scoringItems.filter { it.active && it.points < 0 }.take(2).joinToString { it.label }
+        val explanation = when {
+            color == SignalColor.GREEN -> "Several sell-side confirmation signals are aligned: $positiveReasons. This is a watchlist-quality short setup, not a guaranteed sell."
+            color == SignalColor.YELLOW -> "Some sell-side conditions are constructive, but confirmation is incomplete: ${positiveReasons.ifBlank { "watching downside momentum and trend" }}."
+            else -> "Short-side risk conditions are active: ${negativeReasons.ifBlank { "sell-side confirmation signals are weak" }}."
+        }
+
+        return TradingSignal(
+            score = score,
+            color = color,
+            title = title,
+            explanation = explanation,
+            riskWarning = if (color == SignalColor.GREEN) null else "Short conditions are weak or incomplete. Informational only, not financial advice.",
             checklist = scoringItems.map {
                 SignalChecklistItem(
                     label = it.label,
