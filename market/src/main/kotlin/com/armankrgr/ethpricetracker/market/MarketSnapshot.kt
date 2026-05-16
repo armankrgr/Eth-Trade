@@ -11,9 +11,35 @@ data class MarketSnapshot(
     val candlePattern: CandlePatternAnalysis,
     val resistance: ResistanceAnalysis,
     val support: SupportAnalysis,
+    val decision: TradingDecision,
     val signal: TradingSignal,
     val shortSignal: TradingSignal,
     val generatedAt: Instant,
+    val warning: String? = null,
+)
+
+data class TradingDecision(
+    val title: String,
+    val color: SignalColor,
+    val direction: TradeDirection,
+    val riskLevel: TradeRiskLevel,
+    val tradable: Boolean,
+    val explanation: String,
+    val plan: TradePlan?,
+)
+
+data class TradePlan(
+    val direction: TradeDirection,
+    val entryReference: Double,
+    val stopLoss: Double,
+    val targets: List<TradeTarget>,
+    val explanation: String,
+)
+
+data class TradeTarget(
+    val label: String,
+    val price: Double,
+    val rewardRisk: Double,
 )
 
 data class RsiIndicator(
@@ -80,16 +106,51 @@ data class TradingSignal(
     val score: Int,
     val color: SignalColor,
     val title: String,
+    val riskLevel: TradeRiskLevel,
+    val keyConfirmation: Boolean,
     val explanation: String,
     val riskWarning: String?,
     val checklist: List<SignalChecklistItem>,
+    val categoryScores: List<SignalCategoryScore>,
 )
 
 data class SignalChecklistItem(
+    val category: SignalCategory,
     val label: String,
     val passed: Boolean,
+    val weight: Int,
+    val contribution: Int,
     val explanation: String,
 )
+
+data class SignalCategoryScore(
+    val category: SignalCategory,
+    val score: Int,
+    val maxScore: Int,
+)
+
+enum class TradeDirection {
+    LONG,
+    SHORT,
+    NONE,
+}
+
+enum class TradeRiskLevel {
+    NO_TRADE,
+    WATCH,
+    RISKY_SETUP,
+    CONFIRMED_SETUP,
+    STRONG_SETUP,
+}
+
+enum class SignalCategory {
+    TREND,
+    MOMENTUM,
+    MEAN_REVERSION,
+    RISK_REWARD,
+    CANDLE,
+    VOLUME_LIQUIDITY,
+}
 
 enum class SignalColor {
     GREEN,

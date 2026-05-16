@@ -47,8 +47,35 @@ class TechnicalIndicatorServiceTest {
         assertThat(snapshot.candlePattern.status).isNotBlank()
         assertThat(snapshot.resistance.status).isNotBlank()
         assertThat(snapshot.support.status).isNotBlank()
+        assertThat(snapshot.decision.title).isIn(
+            "Watch buy",
+            "Risky buy setup",
+            "Confirmed buy setup",
+            "Strong buy setup",
+            "Watch sell",
+            "Risky sell setup",
+            "Confirmed sell setup",
+            "Strong sell setup",
+            "Wait",
+        )
+        assertThat(snapshot.decision.explanation).isNotBlank()
+        assertThat(snapshot.decision.riskLevel).isNotNull()
         assertThat(snapshot.signal.score).isBetween(0, 100)
-        assertThat(snapshot.signal.title).isIn("Favorable setup", "Waiting for confirmation", "Risky / not confirmed")
+        assertThat(snapshot.signal.title).isIn(
+            "Long no trade",
+            "Watch buy",
+            "Risky buy setup",
+            "Confirmed buy setup",
+            "Strong buy setup",
+        )
+        assertThat(snapshot.signal.categoryScores.map { it.category }).containsExactly(
+            SignalCategory.TREND,
+            SignalCategory.MOMENTUM,
+            SignalCategory.MEAN_REVERSION,
+            SignalCategory.RISK_REWARD,
+            SignalCategory.CANDLE,
+            SignalCategory.VOLUME_LIQUIDITY,
+        )
         assertThat(snapshot.signal.checklist.map { it.label }).contains(
             "RSI recovered above 30",
             "MACD bullish crossover",
@@ -57,9 +84,11 @@ class TechnicalIndicatorServiceTest {
         )
         assertThat(snapshot.shortSignal.score).isBetween(0, 100)
         assertThat(snapshot.shortSignal.title).isIn(
-            "Short setup aligned",
-            "Short waiting for confirmation",
-            "Short risky / not confirmed",
+            "Short no trade",
+            "Watch sell",
+            "Risky sell setup",
+            "Confirmed sell setup",
+            "Strong sell setup",
         )
         assertThat(snapshot.shortSignal.checklist.map { it.label }).contains(
             "RSI rejected below 70",
