@@ -10,7 +10,9 @@ data class MarketSnapshot(
     val correction: CorrectionAnalysis,
     val candlePattern: CandlePatternAnalysis,
     val resistance: ResistanceAnalysis,
+    val support: SupportAnalysis,
     val signal: TradingSignal,
+    val shortSignal: TradingSignal,
     val generatedAt: Instant,
 )
 
@@ -20,6 +22,8 @@ data class RsiIndicator(
     val status: String,
     val recoveredAbove30: Boolean,
     val movingUpward: Boolean,
+    val rejectedBelow70: Boolean,
+    val movingDownward: Boolean,
 )
 
 data class MacdIndicator(
@@ -31,7 +35,9 @@ data class MacdIndicator(
     val histogram: Double,
     val status: String,
     val bullishCrossover: Boolean,
+    val bearishCrossover: Boolean,
     val histogramImproving: Boolean,
+    val histogramWeakening: Boolean,
     val bearish: Boolean,
 )
 
@@ -59,6 +65,14 @@ data class CandlePatternAnalysis(
 data class ResistanceAnalysis(
     val nearestResistance: Double?,
     val upsidePercent: Double?,
+    val nearResistance: Boolean,
+    val status: String,
+)
+
+data class SupportAnalysis(
+    val nearestSupport: Double?,
+    val downsidePercent: Double?,
+    val nearSupport: Boolean,
     val status: String,
 )
 

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:lang="${#locale.language}" th:dir="${#locale.language == 'fa' ? 'rtl' : 'ltr'}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title th:text="${instrument.symbol} + ' Tracker'">Crypto Tracker</title>
+    <title th:text="${instrument.symbol} + ' ' + #{market.trackerSuffix}">Crypto Tracker</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -12,13 +12,17 @@
     <section class="workspace">
         <div class="intro">
             <div>
-                <a class="back-link" th:href="@{/}">All markets</a>
-                <p class="eyebrow">Kraken public market data</p>
-                <h1 th:text="${instrument.symbol} + ' Tracker'">ETH/USD Tracker</h1>
+                <a class="back-link" th:href="@{/}" th:text="#{market.back}">All markets</a>
+                <p class="eyebrow" th:text="#{app.eyebrow}">Kraken public market data</p>
+                <h1 th:text="${instrument.symbol} + ' ' + #{market.trackerSuffix}">ETH/USD Tracker</h1>
             </div>
-            <p class="summary" th:text="'Live ' + ${instrument.displayName} + ' spot pricing with technical signals and HTMX refreshes.'">
+            <p class="summary" th:text="#{market.summary(${instrument.displayName})}">
                 Live spot pricing with technical signals and HTMX refreshes.
             </p>
+            <nav class="language-switch" th:aria-label="#{app.language.label}">
+                <a th:href="@{/{marketRoute}(marketRoute=${instrument.routeSegment}, lang='en')}" th:classappend="${#locale.language == 'en' ? 'active' : ''}" th:text="#{app.language.english}">English</a>
+                <a th:href="@{/{marketRoute}(marketRoute=${instrument.routeSegment}, lang='fa')}" th:classappend="${#locale.language == 'fa' ? 'active' : ''}" th:text="#{app.language.persian}">فارسی</a>
+            </nav>
         </div>
 
         <div th:replace="~{fragments/price-card :: priceCard}"></div>

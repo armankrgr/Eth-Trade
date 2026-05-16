@@ -46,6 +46,7 @@ class TechnicalIndicatorServiceTest {
         assertThat(snapshot.correction.swingHigh).isGreaterThan(snapshot.correction.swingLow)
         assertThat(snapshot.candlePattern.status).isNotBlank()
         assertThat(snapshot.resistance.status).isNotBlank()
+        assertThat(snapshot.support.status).isNotBlank()
         assertThat(snapshot.signal.score).isBetween(0, 100)
         assertThat(snapshot.signal.title).isIn("Favorable setup", "Waiting for confirmation", "Risky / not confirmed")
         assertThat(snapshot.signal.checklist.map { it.label }).contains(
@@ -53,6 +54,18 @@ class TechnicalIndicatorServiceTest {
             "MACD bullish crossover",
             "Price corrected into 50%-78.6% pullback zone",
             "Latest candle is green",
+        )
+        assertThat(snapshot.shortSignal.score).isBetween(0, 100)
+        assertThat(snapshot.shortSignal.title).isIn(
+            "Short setup aligned",
+            "Short waiting for confirmation",
+            "Short risky / not confirmed",
+        )
+        assertThat(snapshot.shortSignal.checklist.map { it.label }).contains(
+            "RSI rejected below 70",
+            "MACD bearish crossover",
+            "Room to nearest support",
+            "Latest candle is red",
         )
     }
 }
