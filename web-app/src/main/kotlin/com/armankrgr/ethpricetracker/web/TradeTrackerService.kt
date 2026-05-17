@@ -29,8 +29,7 @@ class TradeTrackerService {
             },
             planExplanation = plan.explanation,
         )
-        activeTrades[symbol] = trade
-        return trade
+        return activeTrades.putIfAbsent(symbol, trade) ?: trade
     }
 
     fun close(symbol: String) {

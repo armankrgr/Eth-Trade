@@ -16,6 +16,7 @@ data class MarketSnapshot(
     val shortSignal: TradingSignal,
     val generatedAt: Instant,
     val warning: String? = null,
+    val isFallback: Boolean = false,
 )
 
 data class TradingDecision(

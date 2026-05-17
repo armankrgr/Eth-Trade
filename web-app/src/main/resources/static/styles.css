@@ -350,12 +350,43 @@ h1 {
     font-size: 0.86rem;
 }
 
-.trade-panel {
+.trade-panel,
+.ai-advisor-card {
     grid-column: 1 / -1;
     padding: 14px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: #fbfdfc;
+}
+
+.ai-advisor-card {
+    background: #f7fbff;
+    border-color: #c6d8e7;
+}
+
+.compare-toggle {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 12px;
+    color: var(--accent);
+    font-size: 0.84rem;
+    font-weight: 850;
+    cursor: pointer;
+}
+
+.compare-toggle input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+}
+
+.ai-rule-comparison {
+    display: none !important;
+}
+
+.compare-toggle:has(input:checked) + .ai-rule-comparison {
+    display: grid !important;
 }
 
 .trade-panel-header {
@@ -365,7 +396,8 @@ h1 {
     align-items: flex-start;
 }
 
-.trade-panel h2 {
+.trade-panel h2,
+.ai-advisor-card h2 {
     margin: 4px 0 0;
     font-size: 1.2rem;
 }

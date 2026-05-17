@@ -14,6 +14,7 @@ class CryptoPriceService(
     private val clock: Clock,
     @Value("\${market.kraken.base-url}") krakenBaseUrl: String,
 ) {
+    private val candleIntervalSeconds = 60L * 60L
     private val restClient = restClientBuilder
         .baseUrl(krakenBaseUrl)
         .defaultHeader(HttpHeaders.USER_AGENT, "market-signal-dashboard")
@@ -56,6 +57,7 @@ class CryptoPriceService(
             ?.value
             ?: error("Kraken returned no ${instrument.symbol} candle data")
 
+        val now = Instant.now(clock)
         return candles.map { row ->
             require(row.size() >= 7) { "Kraken returned an OHLC candle with ${row.size()} fields" }
             MarketCandle(
@@ -66,7 +68,9 @@ class CryptoPriceService(
                 close = row[4].asBigDecimal(),
                 volume = row[6].asBigDecimal(),
             )
-        }.sortedBy { it.openedAt }
+        }
+            .filter { it.openedAt.plusSeconds(candleIntervalSeconds) <= now }
+            .sortedBy { it.openedAt }
     }
 
     private fun com.fasterxml.jackson.databind.JsonNode.asBigDecimal(): BigDecimal = BigDecimal(asText())

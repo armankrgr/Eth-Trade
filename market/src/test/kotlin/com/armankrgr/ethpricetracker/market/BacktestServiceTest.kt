@@ -30,5 +30,7 @@ class BacktestServiceTest {
         assertThat(report.candlesAnalyzed).isEqualTo(candles.size)
         assertThat(report.totalSetups).isGreaterThanOrEqualTo(0)
         assertThat(report.winRate).isBetween(0.0, 1.0)
+        assertThat(report.setupWinRate).isBetween(0.0, 1.0)
+        assertThat(report.expiredRate).isBetween(0.0, 1.0)
     }
 }

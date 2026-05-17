@@ -1,5 +1,7 @@
 package com.armankrgr.ethpricetracker.web
 
+import com.armankrgr.ethpricetracker.ai.AiAdvisor
+import com.armankrgr.ethpricetracker.ai.AiTradePrediction
 import com.armankrgr.ethpricetracker.market.GetMarketSnapshotUseCase
 import com.armankrgr.ethpricetracker.market.ListMarketModulesUseCase
 import com.armankrgr.ethpricetracker.market.MacdIndicator
@@ -37,6 +39,7 @@ class PriceController(
     private val listMarketModules: ListMarketModulesUseCase,
     private val getMarketSnapshot: GetMarketSnapshotUseCase,
     private val tradeTracker: TradeTrackerService,
+    private val aiAdvisor: AiAdvisor,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val moneyFormat = NumberFormat.getCurrencyInstance(Locale.US)
@@ -139,13 +142,15 @@ class PriceController(
         model.addAttribute("refreshUrl", "/${instrument.routeSegment}/price")
         runCatching { snapshotProvider() }
             .onSuccess { snapshot ->
-                model.addAttribute("market", snapshot.toView())
-                model.addAttribute("trade", tradeTracker.active(instrument.symbol)?.toView(snapshot))
+                val activeTrade = tradeTracker.active(instrument.symbol)
+                val aiPrediction = aiAdvisor.predict(snapshot)
+                model.addAttribute("market", snapshot.toView(aiPrediction))
+                model.addAttribute("trade", activeTrade?.toView(snapshot))
                 model.addAttribute(
                     "canEnterTrade",
                     snapshot.decision.tradable &&
                         snapshot.decision.plan != null &&
-                        tradeTracker.active(instrument.symbol) == null,
+                        activeTrade == null,
                 )
                 model.addAttribute("enterTradeUrl", "/${instrument.routeSegment}/trade/enter")
                 model.addAttribute("closeTradeUrl", "/${instrument.routeSegment}/trade/close")
@@ -173,9 +178,11 @@ class PriceController(
         routeSegment = routeSegment,
     )
 
-    private fun MarketSnapshot.toView() = MarketSnapshotView(
+    private fun MarketSnapshot.toView(aiPrediction: AiTradePrediction) = MarketSnapshotView(
         warning = warning?.let { localizeStatus(it) },
+        isFallback = isFallback,
         decision = decision.toView(signal.score, shortSignal.score),
+        aiPrediction = aiPrediction.toView(),
         quote = quote.toView(),
         rsi = rsi.toView(),
         macd = macd.toView(),
@@ -302,6 +309,16 @@ class PriceController(
                 )
             },
         ),
+    )
+
+    private fun AiTradePrediction.toView() = AiPredictionView(
+        direction = direction.displayName(),
+        confidence = percentFormat.format(confidence),
+        entry = entry?.let { moneyFormat.format(it) } ?: "-",
+        stopLoss = stopLoss?.let { moneyFormat.format(it) } ?: "-",
+        takeProfit = takeProfit?.let { moneyFormat.format(it) } ?: "-",
+        modelVersion = modelVersion,
+        explanation = explanation,
     )
 
     private fun TradingDecision.toView(buyScore: Int, sellScore: Int) = DecisionView(
@@ -792,7 +809,9 @@ data class MarketInstrumentView(
 
 data class MarketSnapshotView(
     val warning: String?,
+    val isFallback: Boolean,
     val decision: DecisionView,
+    val aiPrediction: AiPredictionView,
     val quote: PriceQuoteView,
     val rsi: RsiIndicatorView,
     val macd: MacdIndicatorView,
@@ -803,6 +822,16 @@ data class MarketSnapshotView(
     val support: SupportView,
     val signal: SignalView,
     val shortSignal: SignalView,
+)
+
+data class AiPredictionView(
+    val direction: String,
+    val confidence: String,
+    val entry: String,
+    val stopLoss: String,
+    val takeProfit: String,
+    val modelVersion: String,
+    val explanation: String,
 )
 
 data class DecisionView(

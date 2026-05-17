@@ -16,6 +16,9 @@ create table if not exists market_candles (
 create index if not exists idx_market_candles_symbol_time
     on market_candles (symbol, interval_seconds, opened_at);
 
+create index if not exists idx_market_candles_symbol_source_interval_time_desc
+    on market_candles (symbol, source, interval_seconds, opened_at desc);
+
 create table if not exists backtest_runs (
     id bigserial primary key,
     symbol text not null,

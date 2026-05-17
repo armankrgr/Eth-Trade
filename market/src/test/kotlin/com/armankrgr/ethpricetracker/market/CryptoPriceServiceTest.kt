@@ -147,4 +147,37 @@ class CryptoPriceServiceTest {
         assertThat(candles.last().close).isEqualByComparingTo(BigDecimal("3020.00"))
         server.verify()
     }
+
+    @Test
+    fun `drops incomplete latest Kraken candle`() {
+        val restClientBuilder = RestClient.builder()
+        val server = MockRestServiceServer.bindTo(restClientBuilder).build()
+        val service = CryptoPriceService(restClientBuilder, clock, "https://api.kraken.com")
+
+        server.expect(requestTo("https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=60"))
+            .andExpect(header("User-Agent", "market-signal-dashboard"))
+            .andRespond(
+                withSuccess(
+                    """
+                    {
+                      "error": [],
+                      "result": {
+                        "XETHZUSD": [
+                          [1778670000, "2990.00", "3010.00", "2980.00", "3005.00", "3001.00", "45.00", 20],
+                          [1778673600, "3005.00", "3025.00", "3002.00", "3020.00", "3018.00", "50.00", 25]
+                        ],
+                        "last": 1778673600
+                      }
+                    }
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val candles = service.candles(ethInstrument)
+
+        assertThat(candles).hasSize(1)
+        assertThat(candles.single().openedAt).isEqualTo(Instant.ofEpochSecond(1778670000))
+        server.verify()
+    }
 }

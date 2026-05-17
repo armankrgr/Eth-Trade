@@ -70,6 +70,59 @@
         </div>
     </article>
 
+    <article class="ai-advisor-card" th:if="${market}">
+        <div class="trade-panel-header">
+            <div>
+                <p class="signal-kicker">AI advisor</p>
+                <h2 th:text="${market.aiPrediction.direction}">Wait</h2>
+            </div>
+            <strong th:text="${market.aiPrediction.confidence}">0%</strong>
+        </div>
+        <dl class="trade-stats">
+            <div>
+                <dt>Entry</dt>
+                <dd th:text="${market.aiPrediction.entry}">-</dd>
+            </div>
+            <div>
+                <dt>Stop</dt>
+                <dd th:text="${market.aiPrediction.stopLoss}">-</dd>
+            </div>
+            <div>
+                <dt>Target</dt>
+                <dd th:text="${market.aiPrediction.takeProfit}">-</dd>
+            </div>
+            <div>
+                <dt>Model</dt>
+                <dd th:text="${market.aiPrediction.modelVersion}">baseline</dd>
+            </div>
+        </dl>
+        <p class="signal-copy" th:text="${market.aiPrediction.explanation}">
+            Baseline advisor uses rule-based features.
+        </p>
+        <label class="compare-toggle">
+            <input type="checkbox">
+            <span>Compare with rule-based plan</span>
+        </label>
+        <dl class="trade-stats ai-rule-comparison">
+            <div>
+                <dt>Rule direction</dt>
+                <dd th:text="${market.decision.title}">Wait</dd>
+            </div>
+            <div>
+                <dt>Rule entry</dt>
+                <dd th:text="${market.decision.plan?.entryReference ?: '-'}">-</dd>
+            </div>
+            <div>
+                <dt>Rule stop</dt>
+                <dd th:text="${market.decision.plan?.stopLoss ?: '-'}">-</dd>
+            </div>
+            <div>
+                <dt>Rule first target</dt>
+                <dd th:text="${market.decision.plan != null and !#lists.isEmpty(market.decision.plan.targets) ? market.decision.plan.targets[0].price : '-'}">-</dd>
+            </div>
+        </dl>
+    </article>
+
     <article class="trade-panel" th:if="${market?.decision?.plan != null or trade != null}">
         <div class="trade-panel-header">
             <div>

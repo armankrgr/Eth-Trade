@@ -11,4 +11,5 @@ data class PriceQuote(
     val volume: BigDecimal?,
     val tradeId: Long?,
     val quotedAt: Instant,
+    val syntheticSpreadPercent: Double? = null,
 )
