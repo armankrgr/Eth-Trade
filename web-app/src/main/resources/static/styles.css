@@ -354,6 +354,8 @@ h1 {
 .ai-advisor-card,
 .timeframe-card {
     grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
     padding: 14px;
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -366,18 +368,20 @@ h1 {
 }
 
 .timeframe-card {
+    display: block;
     background: #fffdf7;
     border-color: #dfd3a8;
 }
 
 .timeframe-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 10px;
     margin-top: 12px;
 }
 
 .timeframe-plan {
+    width: 100%;
     min-width: 0;
     padding: 12px;
     border: 1px solid rgba(96, 113, 105, 0.22);
@@ -390,6 +394,10 @@ h1 {
     justify-content: space-between;
     gap: 10px;
     align-items: flex-start;
+}
+
+.timeframe-plan-header > div {
+    min-width: 0;
 }
 
 .timeframe-plan-header p,
