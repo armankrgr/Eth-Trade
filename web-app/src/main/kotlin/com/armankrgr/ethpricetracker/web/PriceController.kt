@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.ResponseBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.server.ResponseStatusException
 import java.math.BigDecimal
 import java.text.DecimalFormat
@@ -94,6 +95,47 @@ class PriceController(
         return "redirect:/${instrument.routeSegment}"
     }
 
+    @PostMapping("/{marketRoute:[a-z][a-z0-9-]*}/trade/manual-enter")
+    fun enterManualTrade(
+        @PathVariable marketRoute: String,
+        @RequestParam direction: String,
+        @RequestParam(defaultValue = "1") quantity: BigDecimal,
+    ): String {
+        val instrument = findInstrument(marketRoute)
+        val snapshot = findSnapshot(marketRoute)
+        val tradeDirection = when (direction.uppercase(Locale.US)) {
+            "SHORT" -> TradeDirection.SHORT
+            else -> TradeDirection.LONG
+        }
+        val entryPrice = snapshot.quote.price
+        val supportPrice = snapshot.support.nearestSupport?.let { BigDecimal.valueOf(it) }
+        val resistancePrice = snapshot.resistance.nearestResistance?.let { BigDecimal.valueOf(it) }
+        val fallbackRisk = entryPrice.multiply(BigDecimal("0.02"))
+        val stopLoss = when (tradeDirection) {
+            TradeDirection.LONG -> supportPrice ?: entryPrice.subtract(fallbackRisk)
+            TradeDirection.SHORT -> resistancePrice ?: entryPrice.add(fallbackRisk)
+            TradeDirection.NONE -> entryPrice
+        }
+        val targetPrice = when (tradeDirection) {
+            TradeDirection.LONG -> resistancePrice
+            TradeDirection.SHORT -> supportPrice
+            TradeDirection.NONE -> null
+        }
+
+        tradeTracker.enterManual(
+            symbol = instrument.symbol,
+            direction = tradeDirection,
+            quantity = quantity,
+            entryPrice = entryPrice,
+            enteredAt = snapshot.generatedAt,
+            stopLoss = stopLoss,
+            targetPrice = targetPrice,
+            supportPrice = supportPrice,
+            resistancePrice = resistancePrice,
+        )
+        return "redirect:/${instrument.routeSegment}"
+    }
+
     @PostMapping("/{marketRoute:[a-z][a-z0-9-]*}/trade/close")
     fun closeTrade(@PathVariable marketRoute: String): String {
         val instrument = findInstrument(marketRoute)
@@ -153,6 +195,7 @@ class PriceController(
                         activeTrade == null,
                 )
                 model.addAttribute("enterTradeUrl", "/${instrument.routeSegment}/trade/enter")
+                model.addAttribute("manualEnterTradeUrl", "/${instrument.routeSegment}/trade/manual-enter")
                 model.addAttribute("closeTradeUrl", "/${instrument.routeSegment}/trade/close")
             }
             .onFailure { exception ->
@@ -358,6 +401,7 @@ class PriceController(
             TradeDirection.SHORT -> entryPrice - current
             TradeDirection.NONE -> BigDecimal.ZERO
         }
+        val positionProfit = signedProfit.multiply(quantity)
         val profitPercent = if (entryPrice.compareTo(BigDecimal.ZERO) == 0) {
             0.0
         } else {
@@ -380,16 +424,21 @@ class PriceController(
         return ActiveTradeView(
             symbol = symbol,
             direction = direction.displayName(),
+            quantity = decimalFormat.format(quantity),
             entryPrice = moneyFormat.format(entryPrice),
             currentPrice = moneyFormat.format(current),
             enteredAt = timeFormat.format(enteredAt),
-            profitLoss = moneyFormat.format(signedProfit),
+            profitLoss = moneyFormat.format(positionProfit),
             profitLossPercent = percentFormat.format(profitPercent),
             stopLoss = moneyFormat.format(stopLoss),
             stopDistance = stopDistance,
             targets = targetViews,
-            nearestSupport = snapshot.support.nearestSupport?.let { moneyFormat.format(it) } ?: "-",
-            nearestResistance = snapshot.resistance.nearestResistance?.let { moneyFormat.format(it) } ?: "-",
+            nearestSupport = supportPrice?.let { moneyFormat.format(it) }
+                ?: snapshot.support.nearestSupport?.let { moneyFormat.format(it) }
+                ?: "-",
+            nearestResistance = resistancePrice?.let { moneyFormat.format(it) }
+                ?: snapshot.resistance.nearestResistance?.let { moneyFormat.format(it) }
+                ?: "-",
             holdStatus = if (planDirectionStillSupported) {
                 text(
                     "Current price action still supports holding the tracked ${direction.displayName()} trade.",
@@ -956,6 +1005,7 @@ data class TradePlanView(
 data class ActiveTradeView(
     val symbol: String,
     val direction: String,
+    val quantity: String,
     val entryPrice: String,
     val currentPrice: String,
     val enteredAt: String,

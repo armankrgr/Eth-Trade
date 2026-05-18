@@ -22,6 +22,7 @@ import com.armankrgr.ethpricetracker.market.TradingSignal
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.nio.file.Files
 import java.time.Instant
 
 class BaselineAiAdvisorTest {
@@ -37,6 +38,21 @@ class BaselineAiAdvisorTest {
         assertThat(prediction.stopLoss).isEqualTo(2_450.0)
         assertThat(prediction.takeProfit).isEqualTo(2_575.0)
         assertThat(prediction.modelVersion).isEqualTo("baseline-feature-tradeplan-v2")
+    }
+
+    @Test
+    fun `uses configured heavy model metadata version when present`() {
+        val metadata = Files.createTempFile("heavy-ai-model", ".json")
+        Files.writeString(metadata, """{"modelVersion":"heavy-hourly-test"}""")
+        val heavyAdvisor = BaselineAiAdvisor(
+            featureExtractor = AiFeatureExtractor(),
+            heavyAiModelRegistry = HeavyAiModelRegistry(metadata.toString()),
+        )
+
+        val prediction = heavyAdvisor.predict(snapshot())
+
+        assertThat(prediction.modelVersion).isEqualTo("heavy-hourly-test")
+        assertThat(prediction.explanation).contains("Heavy model metadata heavy-hourly-test is loaded")
     }
 
     private fun snapshot(): MarketSnapshot {

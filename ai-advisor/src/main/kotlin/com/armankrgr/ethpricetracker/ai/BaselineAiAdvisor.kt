@@ -9,6 +9,7 @@ import kotlin.math.abs
 @Service
 class BaselineAiAdvisor(
     private val featureExtractor: AiFeatureExtractor,
+    private val heavyAiModelRegistry: HeavyAiModelRegistry? = null,
 ) : AiAdvisor {
     override fun predict(
         snapshot: MarketSnapshot,
@@ -35,14 +36,19 @@ class BaselineAiAdvisor(
             null
         }
 
+        val heavyModelVersion = heavyAiModelRegistry?.loadedModelVersion()
         return AiTradePrediction(
             direction = direction,
             confidence = confidence,
             entry = plan?.entryReference ?: fallbackPlan?.entry,
             stopLoss = plan?.stopLoss ?: fallbackPlan?.stopLoss,
             takeProfit = plan?.targets?.firstOrNull()?.price ?: fallbackPlan?.takeProfit,
-            modelVersion = "baseline-feature-tradeplan-v2",
-            explanation = "Baseline advisor uses historical OHLCV context and rule-based signal features. Price levels come from the rule plan when available, with a volatility fallback for watch-only predictions.",
+            modelVersion = heavyModelVersion ?: "baseline-feature-tradeplan-v2",
+            explanation = if (heavyModelVersion == null) {
+                "Baseline advisor uses historical OHLCV context and rule-based signal features. Price levels come from the rule plan when available, with a volatility fallback for watch-only predictions."
+            } else {
+                "Heavy model metadata $heavyModelVersion is loaded for research tracking. Live direction remains rule-primary until a Python or ONNX inference bridge is enabled."
+            },
         )
     }
 

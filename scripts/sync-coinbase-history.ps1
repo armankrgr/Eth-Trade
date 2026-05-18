@@ -2,7 +2,7 @@ param(
     [string[]] $Products = @("ETH-USD", "BTC-USD"),
     [datetime] $From = [datetime]"2020-01-01T00:00:00Z",
     [datetime] $To = (Get-Date).ToUniversalTime(),
-    [int] $GranularitySeconds = 86400,
+    [int] $GranularitySeconds = 3600,
     [string] $OutputDirectory = "data/historical"
 )
 

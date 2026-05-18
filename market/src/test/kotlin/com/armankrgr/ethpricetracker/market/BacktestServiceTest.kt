@@ -33,4 +33,47 @@ class BacktestServiceTest {
         assertThat(report.setupWinRate).isBetween(0.0, 1.0)
         assertThat(report.expiredRate).isBetween(0.0, 1.0)
     }
+
+    @Test
+    fun `marks same candle stop and target touch as ambiguous when configured`() {
+        val simulateTrade = BacktestService::class.java.getDeclaredMethod(
+            "simulateTrade",
+            String::class.java,
+            TradeDirection::class.java,
+            TradeRiskLevel::class.java,
+            Int::class.javaPrimitiveType,
+            Instant::class.java,
+            Double::class.javaPrimitiveType,
+            Double::class.javaPrimitiveType,
+            Double::class.javaObjectType,
+            List::class.java,
+            SameCandlePolicy::class.java,
+        ).apply { isAccessible = true }
+        val futureCandles = listOf(
+            MarketCandle(
+                openedAt = Instant.parse("2020-01-01T01:00:00Z"),
+                low = BigDecimal("94.00"),
+                high = BigDecimal("108.00"),
+                open = BigDecimal("100.00"),
+                close = BigDecimal("101.00"),
+                volume = BigDecimal("100"),
+            ),
+        )
+
+        val trade = simulateTrade.invoke(
+            service,
+            "ETH/USD",
+            TradeDirection.LONG,
+            TradeRiskLevel.CONFIRMED_SETUP,
+            70,
+            Instant.parse("2020-01-01T00:00:00Z"),
+            100.0,
+            95.0,
+            107.5,
+            futureCandles,
+            SameCandlePolicy.AMBIGUOUS,
+        ) as BacktestTrade
+
+        assertThat(trade.outcome).isEqualTo(BacktestOutcome.AMBIGUOUS)
+    }
 }

@@ -123,11 +123,12 @@
         </dl>
     </article>
 
-    <article class="trade-panel" th:if="${market?.decision?.plan != null or trade != null}">
+    <article class="trade-panel" th:if="${market}">
         <div class="trade-panel-header">
             <div>
                 <p class="signal-kicker" th:text="#{trade.tracking}">Trade tracking</p>
-                <h2 th:if="${trade == null}" th:text="#{trade.suggestedPlan}">Suggested risk plan</h2>
+                <h2 th:if="${trade == null and market.decision.plan != null}" th:text="#{trade.suggestedPlan}">Suggested risk plan</h2>
+                <h2 th:if="${trade == null and market.decision.plan == null}">Manual live position</h2>
                 <h2 th:if="${trade != null}" th:text="${trade.symbol + ' ' + trade.direction + ' trade'}">ETH/USD Long trade</h2>
             </div>
             <form th:if="${canEnterTrade}" th:action="${enterTradeUrl}" method="post">
@@ -137,6 +138,22 @@
                 <button class="secondary-action" type="submit" th:text="#{trade.close}">Close / reset</button>
             </form>
         </div>
+
+        <form class="manual-entry-form" th:if="${trade == null}" th:action="${manualEnterTradeUrl}" method="post">
+            <label>
+                <span>Position</span>
+                <select name="direction" aria-label="Position direction">
+                    <option value="LONG">Long</option>
+                    <option value="SHORT">Short</option>
+                </select>
+            </label>
+            <label>
+                <span>Quantity</span>
+                <input name="quantity" type="number" min="0.00000001" step="0.00000001" value="1" inputmode="decimal" aria-label="Position quantity">
+            </label>
+            <button class="primary-action" type="submit">Enter at live price</button>
+            <p>Captures the current live price, nearest support, and nearest resistance for P/L tracking.</p>
+        </form>
 
         <div th:if="${trade == null and market.decision.plan != null}">
             <dl class="trade-stats">
@@ -170,6 +187,10 @@
                 <div>
                     <dt th:text="#{trade.entry}">Entry</dt>
                     <dd th:text="${trade.entryPrice}">$0.00</dd>
+                </div>
+                <div>
+                    <dt>Quantity</dt>
+                    <dd th:text="${trade.quantity}">1</dd>
                 </div>
                 <div>
                     <dt th:text="#{trade.current}">Current</dt>
