@@ -36,18 +36,18 @@ class BaselineAiAdvisor(
             null
         }
 
-        val heavyModelVersion = heavyAiModelRegistry?.loadedModelVersion()
+        val heavyModel = heavyAiModelRegistry?.loadedModelInfo()
         return AiTradePrediction(
             direction = direction,
             confidence = confidence,
             entry = plan?.entryReference ?: fallbackPlan?.entry,
             stopLoss = plan?.stopLoss ?: fallbackPlan?.stopLoss,
             takeProfit = plan?.targets?.firstOrNull()?.price ?: fallbackPlan?.takeProfit,
-            modelVersion = heavyModelVersion ?: "baseline-feature-tradeplan-v2",
-            explanation = if (heavyModelVersion == null) {
+            modelVersion = heavyModel?.version ?: "baseline-feature-tradeplan-v2",
+            explanation = if (heavyModel == null) {
                 "Baseline advisor uses historical OHLCV context and rule-based signal features. Price levels come from the rule plan when available, with a volatility fallback for watch-only predictions."
             } else {
-                "Heavy model metadata $heavyModelVersion is loaded for research tracking. Live direction remains rule-primary until a Python or ONNX inference bridge is enabled."
+                "Heavy model metadata ${heavyModel.version} is loaded for research tracking with validation win rate ${heavyModel.validationWinRate?.let { "%.2f%%".format(it * 100.0) } ?: "unknown"} and threshold ${heavyModel.recommendedThreshold?.let { "%.2f".format(it) } ?: "unknown"}. Live direction remains rule-primary until a Python or ONNX inference bridge is enabled."
             },
         )
     }
