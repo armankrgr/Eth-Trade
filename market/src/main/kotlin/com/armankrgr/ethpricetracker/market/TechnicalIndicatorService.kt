@@ -20,25 +20,43 @@ class TechnicalIndicatorService(
     fun calculate(quote: PriceQuote, candles: List<MarketCandle>): MarketSnapshot {
         val closes = candles.map { it.close.toDouble() }
         require(closes.size >= 50) { "At least 50 candles are required to calculate indicators" }
-        val longSignal = signal(quote, closes, candles)
-        val shortSignal = shortSignal(quote, closes, candles)
+        val context = indicators(quote, closes, candles)
+        val longSignal = signal(context)
+        val shortSignal = shortSignal(context)
 
         return MarketSnapshot(
             quote = quote,
-            rsi = rsi(closes),
-            macd = macd(closes),
-            movingAverages = listOf(
-                movingAverage(20, quote.price, closes),
-                movingAverage(50, quote.price, closes),
-            ),
-            correction = correction(quote.price.toDouble(), candles),
-            candlePattern = candlePattern(candles),
-            resistance = resistance(quote.price.toDouble(), candles),
-            support = support(quote.price.toDouble(), candles),
+            rsi = context.rsi,
+            macd = context.macd,
+            movingAverages = listOf(context.ma20, context.ma50),
+            correction = context.correction,
+            candlePattern = context.candle,
+            resistance = context.resistance,
+            support = context.support,
             decision = decision(longSignal, shortSignal, quote, candles),
             signal = longSignal,
             shortSignal = shortSignal,
             generatedAt = quote.quotedAt,
+        )
+    }
+
+    private fun indicators(
+        quote: PriceQuote,
+        closes: List<Double>,
+        candles: List<MarketCandle>,
+    ): IndicatorContext {
+        val price = quote.price.toDouble()
+        return IndicatorContext(
+            quote = quote,
+            price = price,
+            rsi = rsi(closes),
+            macd = macd(closes),
+            ma20 = movingAverage(20, quote.price, closes),
+            ma50 = movingAverage(50, quote.price, closes),
+            correction = correction(price, candles),
+            candle = candlePattern(candles),
+            resistance = resistance(price, candles),
+            support = support(price, candles),
         )
     }
 
@@ -323,16 +341,17 @@ class TechnicalIndicatorService(
         )
     }
 
-    private fun signal(quote: PriceQuote, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
-        val price = quote.price.toDouble()
-        val rsi = rsi(closes)
-        val macd = macd(closes)
-        val ma20 = movingAverage(20, BigDecimal.valueOf(price), closes)
-        val ma50 = movingAverage(50, BigDecimal.valueOf(price), closes)
-        val correction = correction(price, candles)
-        val candle = candlePattern(candles)
-        val resistance = resistance(price, candles)
-        val support = support(price, candles)
+    private fun signal(context: IndicatorContext): TradingSignal {
+        val quote = context.quote
+        val price = context.price
+        val rsi = context.rsi
+        val macd = context.macd
+        val ma20 = context.ma20
+        val ma50 = context.ma50
+        val correction = context.correction
+        val candle = context.candle
+        val resistance = context.resistance
+        val support = context.support
 
         val priceAboveMa20 = price >= ma20.value
         val ma20AboveMa50 = ma20.value >= ma50.value
@@ -340,8 +359,7 @@ class TechnicalIndicatorService(
         val macdBullish = !macd.bearish
         val roomToResistance = resistance.upsidePercent?.let { it >= 2.0 } ?: true
         val notTooCloseToSupport = support.downsidePercent?.let { it >= 1.0 } ?: true
-        val spreadOk = quote.bid != null && quote.ask != null &&
-            ((quote.ask.toDouble() - quote.bid.toDouble()) / price) * 100.0 <= 0.35
+        val spreadOk = acceptableSpreadPercent(quote, price)
 
         val scoringItems = listOf(
             SignalScore(SignalCategory.TREND, "Price above MA20", priceAboveMa20, 9, "Current price is above the short-term average."),
@@ -438,23 +456,23 @@ class TechnicalIndicatorService(
         )
     }
 
-    private fun shortSignal(quote: PriceQuote, closes: List<Double>, candles: List<MarketCandle>): TradingSignal {
-        val price = quote.price.toDouble()
-        val rsi = rsi(closes)
-        val macd = macd(closes)
-        val ma20 = movingAverage(20, BigDecimal.valueOf(price), closes)
-        val ma50 = movingAverage(50, BigDecimal.valueOf(price), closes)
-        val resistance = resistance(price, candles)
-        val support = support(price, candles)
-        val candle = candlePattern(candles)
+    private fun shortSignal(context: IndicatorContext): TradingSignal {
+        val quote = context.quote
+        val price = context.price
+        val rsi = context.rsi
+        val macd = context.macd
+        val ma20 = context.ma20
+        val ma50 = context.ma50
+        val resistance = context.resistance
+        val support = context.support
+        val candle = context.candle
 
         val priceBelowMa20 = price < ma20.value
         val ma20BelowMa50 = ma20.value < ma50.value
         val priceAboveMa20AndMa50 = price > ma20.value && price > ma50.value
         val latestRed = !candle.latestGreen
         val roomToSupport = support.downsidePercent?.let { it >= 3.0 } ?: false
-        val spreadOk = quote.bid != null && quote.ask != null &&
-            ((quote.ask.toDouble() - quote.bid.toDouble()) / price) * 100.0 <= 0.35
+        val spreadOk = acceptableSpreadPercent(quote, price)
 
         val scoringItems = listOf(
             SignalScore(SignalCategory.TREND, "Price below MA20", priceBelowMa20, 9, "Current price is below the short-term average."),
@@ -626,11 +644,37 @@ class TechnicalIndicatorService(
     private fun roundRatio(value: Double): Double =
         BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
 
+    private fun acceptableSpreadPercent(quote: PriceQuote, price: Double): Boolean {
+        if (price <= 0.0) {
+            return false
+        }
+        val bid = quote.bid
+        val ask = quote.ask
+        return if (bid != null && ask != null) {
+            ((ask.toDouble() - bid.toDouble()) / price) * 100.0 <= 0.35
+        } else {
+            quote.syntheticSpreadPercent?.let { it <= 0.35 } ?: false
+        }
+    }
+
     private data class SignalScore(
         val category: SignalCategory,
         val label: String,
         val active: Boolean,
         val points: Int,
         val explanation: String,
+    )
+
+    private data class IndicatorContext(
+        val quote: PriceQuote,
+        val price: Double,
+        val rsi: RsiIndicator,
+        val macd: MacdIndicator,
+        val ma20: MovingAverageIndicator,
+        val ma50: MovingAverageIndicator,
+        val correction: CorrectionAnalysis,
+        val candle: CandlePatternAnalysis,
+        val resistance: ResistanceAnalysis,
+        val support: SupportAnalysis,
     )
 }

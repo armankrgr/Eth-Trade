@@ -1,25 +1,45 @@
 package com.armankrgr.ethpricetracker.market
 
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 @Service
 class MarketSnapshotService(
     private val cryptoPriceService: CryptoPriceService,
     private val technicalIndicatorService: TechnicalIndicatorService,
     private val clock: Clock,
+    @Value("\${market.snapshot.cache-seconds:15}") private val cacheSeconds: Long = 15,
+    @Value("\${market.snapshot.fallback.enabled:true}") private val fallbackEnabled: Boolean = true,
 ) {
+    private val logger = LoggerFactory.getLogger(javaClass)
+    private val cache = ConcurrentHashMap<String, CachedSnapshot>()
+
     fun snapshot(instrument: MarketInstrument): MarketSnapshot {
-        return runCatching {
+        val now = Instant.now(clock)
+        cache[instrument.code]?.takeIf { Duration.between(it.cachedAt, now).seconds < cacheSeconds }?.let {
+            return it.snapshot
+        }
+
+        val snapshot = runCatching {
             val quote = cryptoPriceService.quote(instrument)
             val candles = cryptoPriceService.candles(instrument)
             technicalIndicatorService.calculate(quote, candles)
         }.getOrElse {
+            if (!fallbackEnabled) {
+                throw it
+            }
+            logger.warn("Falling back to offline ${instrument.symbol} market data", it)
             fallbackSnapshot(instrument)
         }
+        cache[instrument.code] = CachedSnapshot(snapshot, now)
+        return snapshot
     }
 
     private fun fallbackSnapshot(instrument: MarketInstrument): MarketSnapshot {
@@ -46,6 +66,7 @@ class MarketSnapshotService(
 
         return technicalIndicatorService.calculate(quote, candles).copy(
             warning = "Live Kraken data is unavailable. Showing offline fallback data so the dashboard can still run; check proxy or internet before trading.",
+            isFallback = true,
         )
     }
 
@@ -69,4 +90,9 @@ class MarketSnapshotService(
         }
 
     private fun BigDecimal.money(): BigDecimal = setScale(2, RoundingMode.HALF_UP)
+
+    private data class CachedSnapshot(
+        val snapshot: MarketSnapshot,
+        val cachedAt: Instant,
+    )
 }

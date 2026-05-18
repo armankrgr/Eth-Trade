@@ -12,20 +12,20 @@ class HistoricalBacktestSmokeTest {
     private val service = BacktestService()
 
     @Test
-    fun `runs optional ETH and BTC daily backtest from downloaded history`() {
+    fun `runs optional ETH and BTC hourly backtest from downloaded history`() {
         val root = Path.of("..", "data", "historical").normalize()
-        val eth = root.resolve("eth-usd-86400.csv")
-        val btc = root.resolve("btc-usd-86400.csv")
+        val eth = root.resolve("eth-usd-3600.csv")
+        val btc = root.resolve("btc-usd-3600.csv")
         assumeTrue(Files.exists(eth) && Files.exists(btc), "Run scripts/sync-coinbase-history.ps1 to enable this smoke test")
 
-        val ethReport = service.run("ETH/USD", readCandles(eth), maxHoldingCandles = 14)
-        val btcReport = service.run("BTC/USD", readCandles(btc), maxHoldingCandles = 14)
+        val ethReport = service.run("ETH/USD", readCandles(eth), maxHoldingCandles = 30)
+        val btcReport = service.run("BTC/USD", readCandles(btc), maxHoldingCandles = 30)
 
-        println("ETH/USD 2020-now daily backtest: setups=${ethReport.totalSetups}, wins=${ethReport.wins}, losses=${ethReport.losses}, expired=${ethReport.expired}, winRate=${ethReport.winRate}, averageR=${ethReport.averageR}")
-        println("BTC/USD 2020-now daily backtest: setups=${btcReport.totalSetups}, wins=${btcReport.wins}, losses=${btcReport.losses}, expired=${btcReport.expired}, winRate=${btcReport.winRate}, averageR=${btcReport.averageR}")
+        println("ETH/USD 2020-now hourly backtest: setups=${ethReport.totalSetups}, wins=${ethReport.wins}, losses=${ethReport.losses}, expired=${ethReport.expired}, winRate=${ethReport.winRate}, setupWinRate=${ethReport.setupWinRate}, expiredRate=${ethReport.expiredRate}, averageR=${ethReport.averageR}")
+        println("BTC/USD 2020-now hourly backtest: setups=${btcReport.totalSetups}, wins=${btcReport.wins}, losses=${btcReport.losses}, expired=${btcReport.expired}, winRate=${btcReport.winRate}, setupWinRate=${btcReport.setupWinRate}, expiredRate=${btcReport.expiredRate}, averageR=${btcReport.averageR}")
 
-        assertThat(ethReport.candlesAnalyzed).isGreaterThan(1_500)
-        assertThat(btcReport.candlesAnalyzed).isGreaterThan(1_500)
+        assertThat(ethReport.candlesAnalyzed).isGreaterThan(40_000)
+        assertThat(btcReport.candlesAnalyzed).isGreaterThan(40_000)
     }
 
     private fun readCandles(path: Path): List<MarketCandle> =

@@ -38,8 +38,11 @@ out/
 
 ### Kotlin ###
 .kotlin
+__pycache__/
+*.py[cod]
 
 ### Local environment ###
+.venv/
 .env
 .env.*
 !.env.example
@@ -55,6 +58,9 @@ local.properties
 hs_err_pid*
 replay_pid*
 data/historical/
+data/research/
+data/features/
+data/models/
 
 ### OS files ###
 .DS_Store

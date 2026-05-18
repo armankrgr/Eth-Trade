@@ -1,5 +1,7 @@
 package com.armankrgr.ethpricetracker.web
 
+import com.armankrgr.ethpricetracker.ai.AiAdvisor
+import com.armankrgr.ethpricetracker.ai.AiTradePrediction
 import com.armankrgr.ethpricetracker.market.GetMarketSnapshotUseCase
 import com.armankrgr.ethpricetracker.market.ListMarketModulesUseCase
 import com.armankrgr.ethpricetracker.market.MacdIndicator
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.ResponseBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.server.ResponseStatusException
 import java.math.BigDecimal
 import java.text.DecimalFormat
@@ -37,6 +40,7 @@ class PriceController(
     private val listMarketModules: ListMarketModulesUseCase,
     private val getMarketSnapshot: GetMarketSnapshotUseCase,
     private val tradeTracker: TradeTrackerService,
+    private val aiAdvisor: AiAdvisor,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val moneyFormat = NumberFormat.getCurrencyInstance(Locale.US)
@@ -91,6 +95,47 @@ class PriceController(
         return "redirect:/${instrument.routeSegment}"
     }
 
+    @PostMapping("/{marketRoute:[a-z][a-z0-9-]*}/trade/manual-enter")
+    fun enterManualTrade(
+        @PathVariable marketRoute: String,
+        @RequestParam direction: String,
+        @RequestParam(defaultValue = "1") quantity: BigDecimal,
+    ): String {
+        val instrument = findInstrument(marketRoute)
+        val snapshot = findSnapshot(marketRoute)
+        val tradeDirection = when (direction.uppercase(Locale.US)) {
+            "SHORT" -> TradeDirection.SHORT
+            else -> TradeDirection.LONG
+        }
+        val entryPrice = snapshot.quote.price
+        val supportPrice = snapshot.support.nearestSupport?.let { BigDecimal.valueOf(it) }
+        val resistancePrice = snapshot.resistance.nearestResistance?.let { BigDecimal.valueOf(it) }
+        val fallbackRisk = entryPrice.multiply(BigDecimal("0.02"))
+        val stopLoss = when (tradeDirection) {
+            TradeDirection.LONG -> supportPrice ?: entryPrice.subtract(fallbackRisk)
+            TradeDirection.SHORT -> resistancePrice ?: entryPrice.add(fallbackRisk)
+            TradeDirection.NONE -> entryPrice
+        }
+        val targetPrice = when (tradeDirection) {
+            TradeDirection.LONG -> resistancePrice
+            TradeDirection.SHORT -> supportPrice
+            TradeDirection.NONE -> null
+        }
+
+        tradeTracker.enterManual(
+            symbol = instrument.symbol,
+            direction = tradeDirection,
+            quantity = quantity,
+            entryPrice = entryPrice,
+            enteredAt = snapshot.generatedAt,
+            stopLoss = stopLoss,
+            targetPrice = targetPrice,
+            supportPrice = supportPrice,
+            resistancePrice = resistancePrice,
+        )
+        return "redirect:/${instrument.routeSegment}"
+    }
+
     @PostMapping("/{marketRoute:[a-z][a-z0-9-]*}/trade/close")
     fun closeTrade(@PathVariable marketRoute: String): String {
         val instrument = findInstrument(marketRoute)
@@ -139,15 +184,18 @@ class PriceController(
         model.addAttribute("refreshUrl", "/${instrument.routeSegment}/price")
         runCatching { snapshotProvider() }
             .onSuccess { snapshot ->
-                model.addAttribute("market", snapshot.toView())
-                model.addAttribute("trade", tradeTracker.active(instrument.symbol)?.toView(snapshot))
+                val activeTrade = tradeTracker.active(instrument.symbol)
+                val aiPrediction = aiAdvisor.predict(snapshot)
+                model.addAttribute("market", snapshot.toView(aiPrediction))
+                model.addAttribute("trade", activeTrade?.toView(snapshot))
                 model.addAttribute(
                     "canEnterTrade",
                     snapshot.decision.tradable &&
                         snapshot.decision.plan != null &&
-                        tradeTracker.active(instrument.symbol) == null,
+                        activeTrade == null,
                 )
                 model.addAttribute("enterTradeUrl", "/${instrument.routeSegment}/trade/enter")
+                model.addAttribute("manualEnterTradeUrl", "/${instrument.routeSegment}/trade/manual-enter")
                 model.addAttribute("closeTradeUrl", "/${instrument.routeSegment}/trade/close")
             }
             .onFailure { exception ->
@@ -173,9 +221,11 @@ class PriceController(
         routeSegment = routeSegment,
     )
 
-    private fun MarketSnapshot.toView() = MarketSnapshotView(
+    private fun MarketSnapshot.toView(aiPrediction: AiTradePrediction) = MarketSnapshotView(
         warning = warning?.let { localizeStatus(it) },
+        isFallback = isFallback,
         decision = decision.toView(signal.score, shortSignal.score),
+        aiPrediction = aiPrediction.toView(),
         quote = quote.toView(),
         rsi = rsi.toView(),
         macd = macd.toView(),
@@ -304,6 +354,16 @@ class PriceController(
         ),
     )
 
+    private fun AiTradePrediction.toView() = AiPredictionView(
+        direction = direction.displayName(),
+        confidence = percentFormat.format(confidence),
+        entry = entry?.let { moneyFormat.format(it) } ?: "-",
+        stopLoss = stopLoss?.let { moneyFormat.format(it) } ?: "-",
+        takeProfit = takeProfit?.let { moneyFormat.format(it) } ?: "-",
+        modelVersion = modelVersion,
+        explanation = explanation,
+    )
+
     private fun TradingDecision.toView(buyScore: Int, sellScore: Int) = DecisionView(
         colorClass = color.toCssClass(),
         title = localizeStatus(title),
@@ -341,6 +401,7 @@ class PriceController(
             TradeDirection.SHORT -> entryPrice - current
             TradeDirection.NONE -> BigDecimal.ZERO
         }
+        val positionProfit = signedProfit.multiply(quantity)
         val profitPercent = if (entryPrice.compareTo(BigDecimal.ZERO) == 0) {
             0.0
         } else {
@@ -363,16 +424,21 @@ class PriceController(
         return ActiveTradeView(
             symbol = symbol,
             direction = direction.displayName(),
+            quantity = decimalFormat.format(quantity),
             entryPrice = moneyFormat.format(entryPrice),
             currentPrice = moneyFormat.format(current),
             enteredAt = timeFormat.format(enteredAt),
-            profitLoss = moneyFormat.format(signedProfit),
+            profitLoss = moneyFormat.format(positionProfit),
             profitLossPercent = percentFormat.format(profitPercent),
             stopLoss = moneyFormat.format(stopLoss),
             stopDistance = stopDistance,
             targets = targetViews,
-            nearestSupport = snapshot.support.nearestSupport?.let { moneyFormat.format(it) } ?: "-",
-            nearestResistance = snapshot.resistance.nearestResistance?.let { moneyFormat.format(it) } ?: "-",
+            nearestSupport = supportPrice?.let { moneyFormat.format(it) }
+                ?: snapshot.support.nearestSupport?.let { moneyFormat.format(it) }
+                ?: "-",
+            nearestResistance = resistancePrice?.let { moneyFormat.format(it) }
+                ?: snapshot.resistance.nearestResistance?.let { moneyFormat.format(it) }
+                ?: "-",
             holdStatus = if (planDirectionStillSupported) {
                 text(
                     "Current price action still supports holding the tracked ${direction.displayName()} trade.",
@@ -792,7 +858,9 @@ data class MarketInstrumentView(
 
 data class MarketSnapshotView(
     val warning: String?,
+    val isFallback: Boolean,
     val decision: DecisionView,
+    val aiPrediction: AiPredictionView,
     val quote: PriceQuoteView,
     val rsi: RsiIndicatorView,
     val macd: MacdIndicatorView,
@@ -803,6 +871,16 @@ data class MarketSnapshotView(
     val support: SupportView,
     val signal: SignalView,
     val shortSignal: SignalView,
+)
+
+data class AiPredictionView(
+    val direction: String,
+    val confidence: String,
+    val entry: String,
+    val stopLoss: String,
+    val takeProfit: String,
+    val modelVersion: String,
+    val explanation: String,
 )
 
 data class DecisionView(
@@ -927,6 +1005,7 @@ data class TradePlanView(
 data class ActiveTradeView(
     val symbol: String,
     val direction: String,
+    val quantity: String,
     val entryPrice: String,
     val currentPrice: String,
     val enteredAt: String,

@@ -9,6 +9,7 @@ class BacktestService(
         symbol: String,
         candles: List<MarketCandle>,
         maxHoldingCandles: Int = 30,
+        sameCandlePolicy: SameCandlePolicy = SameCandlePolicy.STOP_FIRST,
     ): BacktestReport {
         require(candles.size >= 80) { "At least 80 candles are required to backtest the signal model" }
 
@@ -25,6 +26,7 @@ class BacktestService(
                 volume = latest.volume,
                 tradeId = null,
                 quotedAt = latest.openedAt,
+                syntheticSpreadPercent = syntheticSpreadPercent(history),
             )
             val snapshot = technicalIndicatorService.calculate(quote, history)
             val plan = snapshot.decision.plan
@@ -40,6 +42,7 @@ class BacktestService(
                     stopLoss = plan.stopLoss,
                     firstTarget = plan.targets.firstOrNull()?.price,
                     futureCandles = candles.drop(index + 1).take(maxHoldingCandles),
+                    sameCandlePolicy = sameCandlePolicy,
                 )
                 trades += trade
                 index += trade.holdingCandles.coerceAtLeast(1)
@@ -61,6 +64,8 @@ class BacktestService(
             losses = losses,
             expired = closed.count { it.outcome == BacktestOutcome.EXPIRED },
             winRate = if (wins + losses == 0) 0.0 else wins.toDouble() / (wins + losses).toDouble(),
+            setupWinRate = if (closed.isEmpty()) 0.0 else wins.toDouble() / closed.size.toDouble(),
+            expiredRate = if (trades.isEmpty()) 0.0 else trades.count { it.outcome == BacktestOutcome.EXPIRED }.toDouble() / trades.size.toDouble(),
             averageR = if (closed.isEmpty()) 0.0 else closed.map { it.resultR }.average(),
         )
     }
@@ -75,6 +80,7 @@ class BacktestService(
         stopLoss: Double,
         firstTarget: Double?,
         futureCandles: List<MarketCandle>,
+        sameCandlePolicy: SameCandlePolicy,
     ): BacktestTrade {
         if (firstTarget == null || direction == TradeDirection.NONE || futureCandles.isEmpty()) {
             return BacktestTrade(
@@ -110,12 +116,23 @@ class BacktestService(
             }
 
             val outcome = when {
+                stopHit && targetHit -> when (sameCandlePolicy) {
+                    SameCandlePolicy.STOP_FIRST -> BacktestOutcome.STOP_HIT
+                    SameCandlePolicy.TARGET_FIRST -> BacktestOutcome.TARGET_HIT
+                    SameCandlePolicy.AMBIGUOUS -> BacktestOutcome.AMBIGUOUS
+                }
                 stopHit -> BacktestOutcome.STOP_HIT
                 targetHit -> BacktestOutcome.TARGET_HIT
                 else -> null
             }
             if (outcome != null) {
-                val exitPrice = if (outcome == BacktestOutcome.STOP_HIT) stopLoss else firstTarget
+                val exitPrice = when (outcome) {
+                    BacktestOutcome.STOP_HIT,
+                    BacktestOutcome.AMBIGUOUS -> stopLoss
+                    BacktestOutcome.TARGET_HIT -> firstTarget
+                    BacktestOutcome.EXPIRED,
+                    BacktestOutcome.OPEN -> entryPrice
+                }
                 return BacktestTrade(
                     symbol = symbol,
                     direction = direction,
@@ -158,6 +175,21 @@ class BacktestService(
             TradeDirection.SHORT -> (entryPrice - exitPrice) / risk
             TradeDirection.NONE -> 0.0
         }
+
+    private fun syntheticSpreadPercent(candles: List<MarketCandle>): Double {
+        val recent = candles.takeLast(20)
+        if (recent.isEmpty()) {
+            return 0.35
+        }
+        val averageRangePercent = recent.mapNotNull { candle ->
+            val close = candle.close.toDouble()
+            if (close <= 0.0) null else ((candle.high.toDouble() - candle.low.toDouble()) / close) * 100.0
+        }.ifEmpty { listOf(0.35) }.average()
+
+        return averageRangePercent
+            .div(8.0)
+            .coerceIn(0.03, 0.35)
+    }
 }
 
 data class BacktestReport(
@@ -169,6 +201,8 @@ data class BacktestReport(
     val losses: Int,
     val expired: Int,
     val winRate: Double,
+    val setupWinRate: Double,
+    val expiredRate: Double,
     val averageR: Double,
 )
 
@@ -191,6 +225,13 @@ data class BacktestTrade(
 enum class BacktestOutcome {
     TARGET_HIT,
     STOP_HIT,
+    AMBIGUOUS,
     EXPIRED,
     OPEN,
+}
+
+enum class SameCandlePolicy {
+    STOP_FIRST,
+    TARGET_FIRST,
+    AMBIGUOUS,
 }
