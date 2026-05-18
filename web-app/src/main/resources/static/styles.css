@@ -351,7 +351,8 @@ h1 {
 }
 
 .trade-panel,
-.ai-advisor-card {
+.ai-advisor-card,
+.timeframe-card {
     grid-column: 1 / -1;
     padding: 14px;
     border: 1px solid var(--line);
@@ -362,6 +363,85 @@ h1 {
 .ai-advisor-card {
     background: #f7fbff;
     border-color: #c6d8e7;
+}
+
+.timeframe-card {
+    background: #fffdf7;
+    border-color: #dfd3a8;
+}
+
+.timeframe-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.timeframe-plan {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid rgba(96, 113, 105, 0.22);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.72);
+}
+
+.timeframe-plan-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: flex-start;
+}
+
+.timeframe-plan-header p,
+.timeframe-status {
+    margin: 0;
+}
+
+.timeframe-label {
+    display: inline-flex;
+    min-width: 42px;
+    min-height: 28px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.88rem;
+    font-weight: 900;
+}
+
+.timeframe-plan-header p {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 800;
+}
+
+.timeframe-plan-header strong {
+    color: var(--ink);
+    font-size: 0.95rem;
+}
+
+.timeframe-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0 0;
+}
+
+.timeframe-stats div {
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid rgba(96, 113, 105, 0.2);
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.timeframe-status {
+    margin-top: 10px;
+    color: var(--accent);
+    font-size: 0.83rem;
+    font-weight: 850;
 }
 
 .compare-toggle {
@@ -397,7 +477,8 @@ h1 {
 }
 
 .trade-panel h2,
-.ai-advisor-card h2 {
+.ai-advisor-card h2,
+.timeframe-card h2 {
     margin: 4px 0 0;
     font-size: 1.2rem;
 }
@@ -757,6 +838,7 @@ dd {
     }
 
     .signal-setups,
+    .timeframe-grid,
     .checklists {
         grid-template-columns: 1fr;
     }
@@ -774,6 +856,8 @@ dd {
 
     .metrics,
     .indicators,
+    .timeframe-grid,
+    .timeframe-stats,
     .checklist ul,
     .checklists {
         grid-template-columns: 1fr;

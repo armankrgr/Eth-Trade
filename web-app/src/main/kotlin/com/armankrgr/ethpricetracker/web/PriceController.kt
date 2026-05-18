@@ -34,6 +34,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 @Controller
 class PriceController(
@@ -226,6 +228,7 @@ class PriceController(
         isFallback = isFallback,
         decision = decision.toView(signal.score, shortSignal.score),
         aiPrediction = aiPrediction.toView(),
+        timeframePlans = timeframePlans(),
         quote = quote.toView(),
         rsi = rsi.toView(),
         macd = macd.toView(),
@@ -363,6 +366,99 @@ class PriceController(
         modelVersion = modelVersion,
         explanation = explanation,
     )
+
+    private fun MarketSnapshot.timeframePlans(): List<TimeframePlanView> =
+        listOf(
+            timeframePlan(
+                label = "1H",
+                horizon = "Next 1 hour",
+                riskPercent = 0.006,
+                rewardRisk = 1.1,
+                scoreAdjustment = 1.0,
+            ),
+            timeframePlan(
+                label = "4H",
+                horizon = "Next 4 hours",
+                riskPercent = 0.014,
+                rewardRisk = 1.4,
+                scoreAdjustment = 0.9,
+            ),
+            timeframePlan(
+                label = "1D",
+                horizon = "Next 1 day",
+                riskPercent = 0.035,
+                rewardRisk = 1.8,
+                scoreAdjustment = 0.75,
+            ),
+        )
+
+    private fun MarketSnapshot.timeframePlan(
+        label: String,
+        horizon: String,
+        riskPercent: Double,
+        rewardRisk: Double,
+        scoreAdjustment: Double,
+    ): TimeframePlanView {
+        val selectedDirection = when {
+            decision.direction != TradeDirection.NONE -> decision.direction
+            signal.score >= shortSignal.score -> TradeDirection.LONG
+            else -> TradeDirection.SHORT
+        }
+        val selectedScore = when (selectedDirection) {
+            TradeDirection.LONG -> signal.score
+            TradeDirection.SHORT -> shortSignal.score
+            TradeDirection.NONE -> 0
+        }
+        val currentPrice = quote.price.toDouble()
+        val risk = max(currentPrice * riskPercent, currentPrice * 0.0025)
+        val supportLevel = support.nearestSupport
+        val resistanceLevel = resistance.nearestResistance
+        val stop = when (selectedDirection) {
+            TradeDirection.LONG -> min(supportLevel ?: (currentPrice - risk), currentPrice - risk)
+            TradeDirection.SHORT -> max(resistanceLevel ?: (currentPrice + risk), currentPrice + risk)
+            TradeDirection.NONE -> currentPrice
+        }
+        val target = when (selectedDirection) {
+            TradeDirection.LONG -> max(resistanceLevel ?: (currentPrice + risk * rewardRisk), currentPrice + risk * rewardRisk)
+            TradeDirection.SHORT -> min(supportLevel ?: (currentPrice - risk * rewardRisk), currentPrice - risk * rewardRisk)
+            TradeDirection.NONE -> currentPrice
+        }
+        val confidence = (selectedScore / 100.0 * scoreAdjustment).coerceIn(0.0, 0.95)
+        val bias = if (decision.direction == TradeDirection.NONE) {
+            text("Bias only", "ÙÙ‚Ø· ØªÙ…Ø§ÛŒÙ„")
+        } else {
+            localizeStatus(decision.title)
+        }
+        val note = when (selectedDirection) {
+            TradeDirection.LONG -> text(
+                "$label estimates use the current buy-side bias with nearby support as risk.",
+                "Ø¨Ø±Ø¢ÙˆØ±Ø¯ $label Ø§Ø² ØªÙ…Ø§ÛŒÙ„ Ø®Ø±ÛŒØ¯ ÙØ¹Ù„ÛŒ Ùˆ Ø­Ù…Ø§ÛŒØª Ù†Ø²Ø¯ÛŒÚ© Ø¨Ø±Ø§ÛŒ Ø±ÛŒØ³Ú© Ø§Ø³ØªÙØ§Ø¯Ù‡ Ù…ÛŒâ€ŒÚ©Ù†Ø¯.",
+            )
+            TradeDirection.SHORT -> text(
+                "$label estimates use the current sell-side bias with nearby resistance as risk.",
+                "Ø¨Ø±Ø¢ÙˆØ±Ø¯ $label Ø§Ø² ØªÙ…Ø§ÛŒÙ„ ÙØ±ÙˆØ´ ÙØ¹Ù„ÛŒ Ùˆ Ù…Ù‚Ø§ÙˆÙ…Øª Ù†Ø²Ø¯ÛŒÚ© Ø¨Ø±Ø§ÛŒ Ø±ÛŒØ³Ú© Ø§Ø³ØªÙØ§Ø¯Ù‡ Ù…ÛŒâ€ŒÚ©Ù†Ø¯.",
+            )
+            TradeDirection.NONE -> text(
+                "$label has no active direction.",
+                "Ø¨Ø±Ø§ÛŒ $label Ø¬Ù‡Øª ÙØ¹Ø§Ù„ÛŒ ÙˆØ¬ÙˆØ¯ Ù†Ø¯Ø§Ø±Ø¯.",
+            )
+        }
+
+        return TimeframePlanView(
+            label = label,
+            horizon = horizon,
+            direction = selectedDirection.displayName(),
+            confidence = percentFormat.format(confidence),
+            entry = moneyFormat.format(currentPrice),
+            stopLoss = moneyFormat.format(stop),
+            takeProfit = moneyFormat.format(target),
+            support = supportLevel?.let { moneyFormat.format(it) } ?: "-",
+            resistance = resistanceLevel?.let { moneyFormat.format(it) } ?: "-",
+            riskReward = "${decimalFormat.format(rewardRisk)}R",
+            status = bias,
+            note = note,
+        )
+    }
 
     private fun TradingDecision.toView(buyScore: Int, sellScore: Int) = DecisionView(
         colorClass = color.toCssClass(),
@@ -861,6 +957,7 @@ data class MarketSnapshotView(
     val isFallback: Boolean,
     val decision: DecisionView,
     val aiPrediction: AiPredictionView,
+    val timeframePlans: List<TimeframePlanView>,
     val quote: PriceQuoteView,
     val rsi: RsiIndicatorView,
     val macd: MacdIndicatorView,
@@ -871,6 +968,21 @@ data class MarketSnapshotView(
     val support: SupportView,
     val signal: SignalView,
     val shortSignal: SignalView,
+)
+
+data class TimeframePlanView(
+    val label: String,
+    val horizon: String,
+    val direction: String,
+    val confidence: String,
+    val entry: String,
+    val stopLoss: String,
+    val takeProfit: String,
+    val support: String,
+    val resistance: String,
+    val riskReward: String,
+    val status: String,
+    val note: String,
 )
 
 data class AiPredictionView(

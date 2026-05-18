@@ -123,6 +123,54 @@
         </dl>
     </article>
 
+    <article class="timeframe-card" th:if="${market}">
+        <div class="trade-panel-header">
+            <div>
+                <p class="signal-kicker">Timeframe plan</p>
+                <h2>Target and loss by period</h2>
+            </div>
+        </div>
+        <div class="timeframe-grid">
+            <section class="timeframe-plan" th:each="plan : ${market.timeframePlans}">
+                <div class="timeframe-plan-header">
+                    <div>
+                        <span class="timeframe-label" th:text="${plan.label}">1H</span>
+                        <p th:text="${plan.horizon}">Next 1 hour</p>
+                    </div>
+                    <strong th:text="${plan.direction}">Wait</strong>
+                </div>
+                <dl class="timeframe-stats">
+                    <div>
+                        <dt>Confidence</dt>
+                        <dd th:text="${plan.confidence}">0%</dd>
+                    </div>
+                    <div>
+                        <dt>Entry</dt>
+                        <dd th:text="${plan.entry}">$0.00</dd>
+                    </div>
+                    <div>
+                        <dt>Target</dt>
+                        <dd th:text="${plan.takeProfit}">$0.00</dd>
+                    </div>
+                    <div>
+                        <dt>Loss</dt>
+                        <dd th:text="${plan.stopLoss}">$0.00</dd>
+                    </div>
+                    <div>
+                        <dt>Support</dt>
+                        <dd th:text="${plan.support}">$0.00</dd>
+                    </div>
+                    <div>
+                        <dt>Resistance</dt>
+                        <dd th:text="${plan.resistance}">$0.00</dd>
+                    </div>
+                </dl>
+                <p class="timeframe-status" th:text="${plan.status + ' / ' + plan.riskReward}">Bias / 1R</p>
+                <p class="risk-warning" th:text="${plan.note}">Period note.</p>
+            </section>
+        </div>
+    </article>
+
     <article class="trade-panel" th:if="${market}">
         <div class="trade-panel-header">
             <div>
