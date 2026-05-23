@@ -105,3 +105,60 @@ ai.advisor.heavy.metadata-path=data/models/heavy/heavy-hourly-YYYYMMDDHHMMSS-met
 
 This loads the model metadata and version into the AI panel. It does not execute
 the `.joblib` model inside the JVM.
+
+## Institutional ETH 1H Research Pipeline
+
+For candidate-first ETH-focused research with BTC context, regime detection,
+triple-barrier labels, walk-forward validation, ensemble agreement, realistic
+fees/slippage/spread, feature importance, stability checks, and promotion
+guards, run:
+
+```powershell
+.\.venv\Scripts\python.exe .\ai-advisor\scripts\train_institutional_strategy.py `
+  --download-data `
+  --input-directory .\data\historical `
+  --symbol ETHUSDT `
+  --context-symbol BTCUSDT `
+  --interval 1h `
+  --start-date 2020-01-01 `
+  --end-date latest `
+  --full-run `
+  --train-months 24 `
+  --test-months 3 `
+  --step-months 3 `
+  --search-iterations 12
+```
+
+Outputs are written to versioned candidate folders:
+
+- `data/historical/raw/` for incrementally downloaded raw 1H candles plus
+  resampled 4H and 1D context files
+- `data/historical/processed/` for cleaned, merged, labeled training data
+- `models/run_YYYYMMDD_HHMMSS/`
+- `reports/run_YYYYMMDD_HHMMSS/`
+- `exports/run_YYYYMMDD_HHMMSS/`
+
+The pipeline never overwrites production metadata by default. To request a
+promotion comparison, pass `--promote`; the script compares against
+`models/production/current-metadata.json`, backs up the incumbent metadata, and
+promotes only when the candidate clears the out-of-sample improvement rule.
+
+For a fast local smoke test, use `--quick --max-rows 6000 --train-months 6
+--test-months 1 --step-months 3`.
+
+Example full command:
+
+```powershell
+.\.venv\Scripts\python.exe .\ai-advisor\scripts\train_institutional_strategy.py `
+  --download-data `
+  --symbol ETHUSDT `
+  --context-symbol BTCUSDT `
+  --interval 1h `
+  --start-date 2020-01-01 `
+  --end-date latest `
+  --full-run `
+  --search-iterations 50 `
+  --train-months 18 `
+  --test-months 2 `
+  --step-months 1
+```

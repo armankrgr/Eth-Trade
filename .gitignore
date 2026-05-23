@@ -61,6 +61,10 @@ data/historical/
 data/research/
 data/features/
 data/models/
+models/run_*/
+reports/run_*/
+exports/run_*/
+models/production/
 
 ### OS files ###
 .DS_Store
