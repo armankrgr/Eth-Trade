@@ -4,6 +4,8 @@ A Kotlin/Spring Boot dashboard for watching crypto market conditions, comparing 
 
 The project is intentionally server-rendered and modular: the web app stays small, market integrations live behind service interfaces, and research artifacts are kept outside Git so the repository remains safe to share.
 
+The primary application is Kotlin/Spring Boot. Python scripts under `ai-advisor/scripts/` are offline research and model-training tools, not the runtime backend.
+
 ## What It Does
 
 - Fetches public ETH/USD and BTC/USD market data from Kraken.
@@ -53,6 +55,14 @@ Open:
 ```text
 http://localhost:8080
 ```
+
+A lightweight JSON health summary is available at:
+
+```text
+http://localhost:8080/api/system/health
+```
+
+It reports application status, configured market modules, the Kraken data provider, and whether optional historical database storage is disabled, connected, or unavailable.
 
 The app calls Kraken public endpoints and does not need API keys:
 
