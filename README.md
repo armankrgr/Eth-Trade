@@ -1,14 +1,44 @@
 # Market Signal Dashboard
 
-A practice project built like a real small Spring application:
+A Kotlin/Spring Boot dashboard for watching crypto market conditions, comparing rule-based trade signals, and experimenting with research-backed AI advisor output.
 
-- Kotlin + Spring Boot
-- Gradle wrapper
-- Thymeleaf server-rendered UI
-- HTMX refreshes for the price card
-- Kraken public exchange market data for modular markets like `ETH/USD` and `BTC/USD`
+The project is intentionally server-rendered and modular: the web app stays small, market integrations live behind service interfaces, and research artifacts are kept outside Git so the repository remains safe to share.
 
-## Run locally
+## What It Does
+
+- Fetches public ETH/USD and BTC/USD market data from Kraken.
+- Computes trend, momentum, mean-reversion, risk/reward, candle, and liquidity signals.
+- Renders a Thymeleaf dashboard with HTMX-powered refreshes.
+- Supports optional PostgreSQL-backed historical candles for backtesting.
+- Includes an `ai-advisor` module for feature extraction, baseline recommendations, and offline model research.
+- Provides tests around market services, indicators, backtesting, and web behavior.
+
+## Architecture
+
+```text
+market/       Shared market models, Kraken client, indicators, signals, backtesting
+eth/          ETH-specific market module
+btc/          BTC-specific market module
+ai-advisor/   Baseline advisor plus Python research/training scripts
+web-app/      Spring Boot application, controllers, config, templates, static CSS
+db/           Optional PostgreSQL schema for historical candles
+scripts/      Local data and database helper scripts
+docs/         Notes for historical data and backtesting
+```
+
+The Spring application uses rule-based signals as the primary decision path. Python model training is kept as an offline research workflow; generated data, models, reports, and exports are ignored by Git.
+
+## Tech Stack
+
+- Kotlin
+- Spring Boot
+- Gradle
+- Thymeleaf
+- HTMX
+- PostgreSQL for optional historical data
+- Python/scikit-learn for offline advisor experiments
+
+## Run Locally
 
 Use Java 21:
 
@@ -18,13 +48,20 @@ $env:Path="$env:JAVA_HOME\bin;$env:Path"
 .\gradlew.bat :web-app:bootRun
 ```
 
-Then open:
+Open:
 
 ```text
 http://localhost:8080
 ```
 
-Market data uses safe defaults in `application.properties`. Local proxy settings can live in ignored `application-local.properties`:
+The app calls Kraken public endpoints and does not need API keys:
+
+```text
+https://api.kraken.com/0/public/Ticker?pair=ETHUSD
+https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=60
+```
+
+Local-only overrides can live in ignored `application-local.properties`:
 
 ```properties
 market.http.proxy.enabled=true
@@ -33,7 +70,15 @@ market.http.proxy.host=127.0.0.1
 market.http.proxy.port=10809
 ```
 
-If your proxy is SOCKS instead of HTTP, change `market.http.proxy.type=SOCKS`.
+## Optional Historical Data
+
+Start PostgreSQL:
+
+```powershell
+docker compose up -d postgres
+```
+
+Apply the schema and import/sync candles with the helper scripts in `scripts/`. See `docs/historical-data-and-backtesting.md` for the full workflow.
 
 ## Test
 
@@ -43,16 +88,6 @@ $env:Path="$env:JAVA_HOME\bin;$env:Path"
 .\gradlew.bat test
 ```
 
-The app calls Kraken's free public endpoints:
+## Public Repository Notes
 
-```text
-https://api.kraken.com/0/public/Ticker?pair=ETHUSD
-https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=60
-```
-
-## Next steps
-
-- Add more trading pairs.
-- Store quote snapshots in a database.
-- Add a small chart.
-- Add a settings page for refresh interval and pair selection.
+No exchange credentials are required, and generated research outputs are excluded from version control. Treat all dashboard output as educational market analysis, not financial advice.
